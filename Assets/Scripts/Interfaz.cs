@@ -486,7 +486,7 @@ public class Interfaz : MonoBehaviour
 
         float y = 250f;
         sliderSens = FilaSlider(p, "Sensibilidad", y, 0.05f, 4f, v => { Configuracion.Sensibilidad = Mathf.Round(v * 100f) / 100f; RefrescarValores(); }, out valorSens);
-        textoEquivalencia = TextoEn(p, "", 19, ColorTextoSuave, TextAnchor.MiddleLeft, FontStyle.Normal, new Vector2(0.5f, 0.5f), new Vector2(-30f, y - 40f), new Vector2(700f, 28f));
+        textoEquivalencia = TextoEn(p, "", 19, ColorTextoSuave, TextAnchor.MiddleLeft, FontStyle.Normal, new Vector2(0.5f, 0.5f), new Vector2(-160f, y - 40f), new Vector2(700f, 28f));
         y -= 110f;
         sliderFov = FilaSlider(p, "Campo de visión", y, 60f, 110f, v => { Configuracion.CampoVision = Mathf.Round(v); RefrescarValores(); }, out valorFov);
         y -= 90f;
@@ -494,13 +494,13 @@ public class Interfaz : MonoBehaviour
         y -= 90f;
         sliderMira = FilaSlider(p, "Tamaño de la mira", y, 0.5f, 2.5f, v => { Configuracion.TamanoMira = Mathf.Round(v * 10f) / 10f; RefrescarValores(); }, out valorMira);
         y -= 90f;
-        selectorColor = CrearSelector(p, "Color de la mira", new Vector2(0.5f, 0.5f), new Vector2(-140f, y),
+        selectorColor = CrearSelector(p, "Color de la mira", new Vector2(0.5f, 0.5f), new Vector2(-280f, y),
             () => Configuracion.NombresColorMira[Configuracion.ColorMira],
             paso => { int n = Configuracion.ColoresMira.Length; Configuracion.ColorMira = (Configuracion.ColorMira + paso + n) % n; AplicarMira(); });
 
         // Vista previa de la mira
         Image cuadro = Imagen(p, "VistaPrevia", new Color(0.2f, 0.23f, 0.29f), true);
-        Colocar(cuadro.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(420f, y + 20f), new Vector2(150f, 150f));
+        Colocar(cuadro.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(430f, y - 50f), new Vector2(150f, 150f));
         vistaMira = CrearMira(cuadro.transform, partesVistaMira);
 
         Boton(p, "Restablecer", new Vector2(0.5f, 0f), new Vector2(-170f, 70f), new Vector2(300f, 64f), Restablecer);
