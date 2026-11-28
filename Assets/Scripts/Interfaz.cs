@@ -581,7 +581,7 @@ public class Interfaz : MonoBehaviour
 
         float[] columnas = { -400f, -110f, 90f, 290f, 490f };
         string[] titulos = { "Modo", "Categoría", "Partidas", "Mejor puntaje", "Mejor precisión" };
-        float y = 300f;
+        float y = 280f;
         for (int c = 0; c < columnas.Length; c++)
             TextoEn(p, titulos[c], 21, ColorTextoSuave, c == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 0.5f), new Vector2(columnas[c], y), new Vector2(c == 0 ? 380f : 200f, 34f));
 
@@ -792,6 +792,7 @@ public class Interfaz : MonoBehaviour
         Colocar(img.rectTransform, ancla, pos, tam);
 
         Button b = img.gameObject.AddComponent<Button>();
+        b.targetGraphic = img;
         ColorBlock cb = b.colors;
         cb.normalColor = baseColor;
         cb.highlightedColor = Color.Lerp(baseColor, Color.white, 0.18f);

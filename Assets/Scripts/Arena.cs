@@ -181,6 +181,8 @@ public class Arena
             cc.radius = 0.4f;
             cc.center = new Vector3(0f, 0.7f, 0f);
             cc.stepOffset = 0.3f;
+            // Sin esto el CharacterController choca con la cabeza del propio muñeco y se traba
+            Physics.IgnoreCollision(cc, cabeza.GetComponent<Collider>());
         }
         return o;
     }
