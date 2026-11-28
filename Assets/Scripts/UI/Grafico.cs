@@ -47,6 +47,8 @@ public class Grafico : MaskableGraphic
         float w = r.width, h = r.height;
         if (w <= 1f || h <= 1f) return;
 
+        if (valores.Count == 0) return;   // Sin datos no se dibuja nada (el panel muestra su mensaje)
+
         Color32 cuad = colorCuadricula;
         foreach (float m in marcasY)
         {

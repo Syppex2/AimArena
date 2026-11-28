@@ -22,12 +22,13 @@ public class Miniatura : MaskableGraphic
     {
         vh.Clear();
         Rect r = rectTransform.rect;
-        float s = Mathf.Min(r.width, r.height);
+        float s = Mathf.Min(r.width / 1.3f, r.height);
         float g = Mathf.Max(1.2f, s * 0.018f);   // Grosor de línea según el tamaño
         Vector2 c = r.center;
         Color32 a = acento, t = tenue;
         // P: posición de -1 a 1 dentro del dibujo (0,0 es el centro). R: un tamaño relativo al dibujo.
-        System.Func<float, float, Vector2> P = (x, y) => c + new Vector2(x * r.width * 0.5f, y * r.height * 0.5f);
+        float u = Mathf.Min(r.width / 2.6f, r.height / 2f);   // Misma escala en X y en Y, para que nada se vea aplastado
+        System.Func<float, float, Vector2> P = (x, y) => c + new Vector2(x * u * 1.3f, y * u);
         System.Func<float, float> R = f => s * f;
 
         if (conFondo)

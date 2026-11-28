@@ -537,6 +537,14 @@ public partial class Interfaz
         refrescar[Seccion.Records] = RefrescarRecords;
     }
 
+    static bool HayRecords()
+    {
+        foreach (InfoModo m in Juego.Modos)
+            for (int d = 0; d < 3; d++)
+                if (Records.MejorPuntaje(m.id, d) > 0) return true;
+        return false;
+    }
+
     void RefrescarRecords()
     {
         recConfirmar = false;
@@ -548,7 +556,8 @@ public partial class Interfaz
         foreach (Sesion s in Historial.Todas) if (s.record) ultimoRecord = s;
         recUltimo.text = ultimoRecord != null
             ? "Último récord: " + NombreModo(ultimoRecord.modo) + " en " + Configuracion.NombresDificultad[ultimoRecord.dificultad] + ", " + Estilo.Num(ultimoRecord.puntaje) + " puntos, " + Estilo.Hace(ultimoRecord.Fecha) + "."
-            : "Aún no tienes récords. Cada vez que superes tu mejor puntaje en un ejercicio, quedará aquí.";
+            : HayRecords() ? "Estos son tus mejores puntajes. Desde ahora, cada récord nuevo también guardará su fecha."
+                           : "Aún no tienes récords. Cada vez que superes tu mejor puntaje en un ejercicio, quedará aquí.";
 
         const float alto = 56f;
         for (int k = 0; k < Juego.Modos.Count; k++)
@@ -581,14 +590,17 @@ public partial class Interfaz
                 Text v = T(celda, mejor > 0 ? Estilo.Num(mejor) : "–", Estilo.Condensada, 22, mejor > 0 ? Estilo.Texto : Estilo.TextoTer, TextAnchor.MiddleRight);
                 if (mejor > 0)
                 {
-                    v.rectTransform.offsetMin = new Vector2(0f, 10f);
-                    // Cuándo se logró, según el historial
+                    // Cuándo se logró, según el historial (las marcas anteriores al historial no tienen fecha)
                     Sesion cuando = null;
                     foreach (Sesion s in Historial.Todas) if (s.modo == m.id && s.dificultad == d && s.record) cuando = s;
-                    Text f = T(celda, cuando != null ? Estilo.FechaCorta(cuando.Fecha) : "", Estilo.Regular, 12, Estilo.TextoTer, TextAnchor.LowerRight);
-                    f.rectTransform.offsetMin = new Vector2(0f, 6f);
-                    f.rectTransform.offsetMax = new Vector2(0f, -36f);
-                    v.rectTransform.offsetMax = new Vector2(0f, 4f);
+                    if (cuando != null)
+                    {
+                        v.rectTransform.offsetMin = new Vector2(0f, 10f);
+                        v.rectTransform.offsetMax = new Vector2(0f, 4f);
+                        Text f = T(celda, Estilo.FechaCorta(cuando.Fecha), Estilo.Regular, 12, Estilo.TextoTer, TextAnchor.LowerRight);
+                        f.rectTransform.offsetMin = new Vector2(0f, 6f);
+                        f.rectTransform.offsetMax = new Vector2(0f, -36f);
+                    }
                 }
             }
             Text prec = T(fila, mejorPrecision > 0f ? Estilo.Pct(mejorPrecision) : "–", Estilo.Regular, 16, Estilo.TextoSec, TextAnchor.MiddleRight);

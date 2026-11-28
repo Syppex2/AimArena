@@ -113,7 +113,7 @@ public partial class Interfaz
         RectTransform izq = N("Izquierda", p);
         Bloque(izq, 0f, 0.6f, 0f, 0f, 0f, 32f);
 
-        RectTransform z = FilaAjuste(izq, 0f, "Sensibilidad", "Grados que gira la cámara: 0,1 × sensibilidad por count");
+        RectTransform z = FilaAjuste(izq, 0f, "Sensibilidad", "Giro de cámara: 0,1° × sensibilidad por count");
         sensSlider = CrearDeslizador(z, 0.05f, 4f);
         LeftMid((RectTransform)sensSlider.transform, 0f, 260f, 24f);
         sensSlider.onValueChanged.AddListener(v => { if (!refrescandoAjustes) { Configuracion.Sensibilidad = Mathf.Round(v * 1000f) / 1000f; RefrescarAjustes(); } });
@@ -121,7 +121,7 @@ public partial class Interfaz
         LeftMid((RectTransform)sensCampo.transform, 280f, 100f, 40f);
         sensCampo.onEndEdit.AddListener(t => { if (LeerNumero(t, out float v)) Configuracion.Sensibilidad = Mathf.Clamp(v, 0.01f, 10f); RefrescarAjustes(); });
 
-        z = FilaAjuste(izq, 80f, "DPI de tu mouse", "Lo indica el fabricante; muchos traen un botón para cambiarlo");
+        z = FilaAjuste(izq, 80f, "DPI de tu mouse", "Viene en la caja o en el programa del mouse");
         dpiSelector = CrearSegmentado(z, new[] { "400", "800", "1600", "3200" }, i => { Configuracion.Dpi = dpisComunes[i]; RefrescarAjustes(); });
         LeftMid(dpiSelector.raiz, 0f, 260f, 38f);
         dpiCampo = CrearCampoTexto(z, 20, 5);
@@ -135,7 +135,7 @@ public partial class Interfaz
         fovValor = T(z, "", Estilo.Media, 17, Estilo.Texto);
         LeftMid(fovValor.rectTransform, 288f, 220f, 40f);
 
-        z = FilaAjuste(izq, 240f, "Retroceso visual", "Un pequeño golpe de cámara al disparar; no mueve tu mira");
+        z = FilaAjuste(izq, 240f, "Retroceso visual", "Golpe de cámara al disparar (no mueve la mira)");
         retrocesoInt = CrearInterruptor(z, () => Configuracion.Retroceso, v => Configuracion.Retroceso = v);
         LeftMid((RectTransform)retrocesoInt.elemento.transform, 0f, 60f, 40f);
 
@@ -163,6 +163,8 @@ public partial class Interfaz
         // ---- Derecha: tu sensibilidad traducida a otros juegos ----
         RectTransform der = N("Derecha", p);
         Bloque(der, 0.6f, 1f, 0f, 0f, 32f, 0f);
+        der.anchorMin = new Vector2(0.6f, 1f);
+        der.offsetMin = new Vector2(32f, -500f);   // Alto fijo: lo justo para la tabla
         Image fondo = Img(der, Estilo.Panel, "Fondo");
         Estirar(fondo.rectTransform);
         fondo.rectTransform.offsetMin = new Vector2(0f, 0f);

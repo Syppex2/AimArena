@@ -7,7 +7,7 @@ using UnityEngine;
 public class ModoGridshot : ModoBase
 {
     const int Columnas = 5, Filas = 4;
-    const float Separacion = 1.25f;
+    const float Separacion = 1.1f;
     readonly Objetivo[] celdas = new Objetivo[Columnas * Filas];
 
     public override void Preparar()
@@ -23,7 +23,8 @@ public class ModoGridshot : ModoBase
 
         int celda = libres[Random.Range(0, libres.Count)];
         int c = celda % Columnas, f = celda / Columnas;
-        Vector3 pos = Frente((c - (Columnas - 1) / 2f) * Separacion, (f - (Filas - 1) / 2f) * Separacion + 0.4f, 10f);
+        // La cuadrícula se centra un poco sobre los ojos para que la fila de abajo no quede enterrada en el suelo
+        Vector3 pos = Frente((c - (Columnas - 1) / 2f) * Separacion, (f - (Filas - 1) / 2f) * Separacion + 0.8f, 10f);
 
         Objetivo o = NuevaEsfera(pos, 0.36f * FactorTam, info.color);
         o.dato = celda;
