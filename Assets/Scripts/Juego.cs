@@ -62,6 +62,7 @@ public class Juego : MonoBehaviour
         // Apaga cámaras que vengan en la escena: el jugador trae la suya
         foreach (Camera c in FindObjectsByType<Camera>(FindObjectsSortMode.None)) c.gameObject.SetActive(false);
 
+        Records.RellenarDesdeHistorial();   // Por si hay partidas guardadas pero los récords están vacíos
         Sonidos.Inicializar(gameObject);
         Musica.Crear(gameObject);
         arena = new Arena(materialBase);
