@@ -353,9 +353,9 @@ public class PanelGrafico : MonoBehaviour
 
             // Leyenda alineada a la derecha
             float x = 0f;
-            for (int k = d.leyenda.Count - 1; k >= 0; k--)
+            for (int j = d.leyenda.Count - 1; j >= 0; j--)
             {
-                string nombre = d.leyenda[k].Key;
+                string nombre = d.leyenda[j].Key;
                 float anchoTexto = nombre.Length * 7.6f + 6f;
                 Text t = Texto(leyenda, Estilo.Regular, 15, Estilo.TextoSec, TextAnchor.MiddleLeft);
                 t.text = nombre;
@@ -365,7 +365,7 @@ public class PanelGrafico : MonoBehaviour
                 t.rectTransform.anchoredPosition = new Vector2(-x, 0f);
                 x += anchoTexto + 8f;
                 Image muestra = Nuevo("Muestra", leyenda).gameObject.AddComponent<Image>();
-                muestra.color = d.leyenda[k].Value;
+                muestra.color = d.leyenda[j].Value;
                 muestra.raycastTarget = false;
                 muestra.rectTransform.anchorMin = muestra.rectTransform.anchorMax = new Vector2(1f, 0.5f);
                 muestra.rectTransform.pivot = new Vector2(1f, 0.5f);
