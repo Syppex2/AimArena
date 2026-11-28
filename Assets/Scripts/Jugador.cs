@@ -1,7 +1,17 @@
 using UnityEngine;
 
-// Jugador en primera persona: cámara con el mouse, movimiento con WASD, salto y gravedad.
-// Basado en los scripts de Movimiento de personaje y Manejo de cámara de la unidad 2.
+// ¿QUÉ ES ESTO?
+// El jugador en primera persona: la cámara que se mueve con el mouse, caminar con WASD,
+// saltar y la gravedad. Está basado en los scripts de movimiento y cámara de la evaluación 3.
+//
+// CÓMO GIRA LA CÁMARA
+// El giro horizontal (izquierda/derecha) se aplica a todo el cuerpo del jugador.
+// El giro vertical (arriba/abajo) se aplica solo a la cámara, y se limita a 89 grados
+// para que no puedas dar una vuelta completa mirando hacia arriba.
+//
+// CÓMO SE DISPARA
+// Se lanza un "rayo" invisible (Raycast) desde el centro de la cámara hacia adelante.
+// Lo primero que toque ese rayo es lo que le diste.
 [RequireComponent(typeof(CharacterController))]
 public class Jugador : MonoBehaviour
 {
@@ -16,6 +26,7 @@ public class Jugador : MonoBehaviour
     CharacterController controlador;
     float giroHorizontal, giroVertical;
     Vector3 velocidadVertical;
+    float impulso;   // Retroceso visual: 1 justo al disparar, baja a 0 en unos 70 milisegundos
 
     public static Jugador Crear()
     {
@@ -64,15 +75,26 @@ public class Jugador : MonoBehaviour
         AplicarRotacion();
     }
 
+    // Golpecito visual al disparar. Para que NO cambie hacia dónde apuntas, no se gira la cámara:
+    // se achica un poquito el campo de visión (como un "zoom" instantáneo) y se la echa
+    // 2 centímetros hacia atrás en la misma línea. Así el centro de la pantalla sigue en el mismo lugar.
+    public void Retroceso()
+    {
+        if (Configuracion.Retroceso) impulso = 1f;
+    }
+
     void Update()
     {
-        camara.fieldOfView = Configuracion.CampoVision;
+        impulso = Mathf.MoveTowards(impulso, 0f, Time.unscaledDeltaTime * 14f);
+        camara.fieldOfView = Configuracion.CampoVision - impulso * 1.2f;
+        camara.transform.localPosition = new Vector3(0f, Arena.AlturaOjos, -0.02f * impulso);
 
         if (controlActivo)
         {
             float s = Configuracion.Sensibilidad;
+            float invertir = Configuracion.InvertirY ? -1f : 1f;
             giroHorizontal += Entrada.MouseX() * s;
-            giroVertical -= Entrada.MouseY() * s;
+            giroVertical -= Entrada.MouseY() * s * invertir;
             giroVertical = Mathf.Clamp(giroVertical, -89f, 89f);
             AplicarRotacion();
         }
@@ -101,7 +123,8 @@ public class Jugador : MonoBehaviour
         camara.transform.localRotation = Quaternion.Euler(giroVertical, 0f, 0f);
     }
 
-    // Rayo desde el centro de la pantalla (la mira). Ignora la capa "Ignore Raycast".
+    // Lanza el rayo desde el centro de la pantalla (donde está la mira), hasta 250 metros.
+    // ~(1 << 2) significa "todas las capas menos la 2" (la capa Ignore Raycast, donde está el propio jugador).
     public bool Apuntar(out RaycastHit golpe)
     {
         Transform c = camara.transform;

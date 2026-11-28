@@ -5,9 +5,15 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Herramientas del editor para AimArena:
-// - Al abrir el proyecto por primera vez crea la escena, el material y la lista de escenas del build.
-// - Menú "AimArena" con opciones para rehacer la escena y para compilar el .exe de Windows.
+// ¿QUÉ ES ESTO?
+// Un ayudante que solo funciona dentro del editor de Unity (no va dentro del juego final).
+//   - Al abrir el proyecto por primera vez, crea solo la escena, el material y la lista de escenas del build.
+//   - Agrega el menú "AimArena" arriba en Unity, con dos opciones: rehacer la escena y compilar el .exe.
+//
+// ¿POR QUÉ SE GUARDA EL MATERIAL COMO ARCHIVO?
+// Al compilar, Unity solo incluye los "shaders" (programas que pintan los objetos) que alguna escena usa.
+// Si el material solo se creara al jugar, en el .exe los objetos se verían rosados (shader faltante).
+// Guardándolo como archivo y usándolo en la escena, Unity sabe que lo tiene que incluir.
 [InitializeOnLoad]
 public static class ConfigurarProyecto
 {

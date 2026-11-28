@@ -1,12 +1,24 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// Controlador principal: crea el mundo, maneja los estados del juego
-// (menú, cuenta regresiva, partida, pausa y resultados) y conecta todo lo demás.
+// ¿QUÉ ES ESTO?
+// El "director" del juego. Crea todo al empezar (arena, jugador, interfaz, sonidos, música)
+// y decide en qué momento estamos. El juego siempre está en uno de estos 5 estados:
+//
+//   Menu        -> estás en los menús
+//   Cuenta      -> la cuenta regresiva 3, 2, 1 antes de jugar
+//   Jugando     -> la partida está corriendo
+//   Pausa       -> apretaste Esc en medio de la partida
+//   Resultados  -> la partida terminó y ves tu puntaje
+//
+// Cada frame (unas 240 veces por segundo), Update() mira el estado actual y hace lo que corresponde.
+// A esto se le llama "máquina de estados" y es una forma muy común de organizar un juego.
 public class Juego : MonoBehaviour
 {
     public enum Estado { Menu, Cuenta, Jugando, Pausa, Resultados }
 
+    // "I" es una forma corta de llegar al Juego desde cualquier otro script: Juego.I.jugador, etc.
     public static Juego I { get; private set; }
     public static readonly List<InfoModo> Modos = CatalogoModos.Crear();
 
@@ -26,14 +38,16 @@ public class Juego : MonoBehaviour
     int ultimoNumero;
     int ultimoSegundo;
     float tiempoMenu;
+    Estado estadoAntesDePausa;
 
-    // Si se aprieta Play en una escena vacía, el juego se crea igual
+    // Si alguien aprieta Play en una escena vacía, igual se crea el juego
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void CrearSiFalta()
     {
         if (FindFirstObjectByType<Juego>() == null) new GameObject("Juego").AddComponent<Juego>();
     }
 
+    // Awake se ejecuta una sola vez, al principio
     void Awake()
     {
         if (I != null && I != this) { Destroy(gameObject); return; }
@@ -41,17 +55,18 @@ public class Juego : MonoBehaviour
 
         if (materialBase == null) materialBase = new Material(Shader.Find("Standard"));
 
-        QualitySettings.vSyncCount = 0;
-        Application.targetFrameRate = 240;
+        QualitySettings.vSyncCount = 0;   // Sin sincronización vertical, para que el mouse responda más rápido
+        Configuracion.AplicarFps();
         AudioListener.volume = Configuracion.Volumen;
 
         // Apaga cámaras que vengan en la escena: el jugador trae la suya
         foreach (Camera c in FindObjectsByType<Camera>(FindObjectsSortMode.None)) c.gameObject.SetActive(false);
 
         Sonidos.Inicializar(gameObject);
+        Musica.Crear(gameObject);
         arena = new Arena(materialBase);
         jugador = Jugador.Crear();
-        jugador.gameObject.layer = 2; // Los disparos no chocan con el propio jugador
+        jugador.gameObject.layer = 2;   // Capa "Ignore Raycast": los disparos no chocan con el propio jugador
         efectos = new GameObject("Efectos").AddComponent<Efectos>();
         efectos.Inicializar(materialBase);
         interfaz = gameObject.AddComponent<Interfaz>();
@@ -62,7 +77,7 @@ public class Juego : MonoBehaviour
 
     void Update()
     {
-        float dt = Time.deltaTime;
+        float dt = Time.deltaTime;   // Segundos que pasaron desde el frame anterior
 
         switch (estado)
         {
@@ -94,17 +109,23 @@ public class Juego : MonoBehaviour
                 {
                     modo.tiempoRestante -= dt;
                     int segundo = Mathf.CeilToInt(modo.tiempoRestante);
-                    if (segundo <= 5 && segundo > 0 && segundo != ultimoSegundo) Sonidos.Tick();
+                    if (segundo <= 5 && segundo > 0 && segundo != ultimoSegundo) Sonidos.Tick();   // Aviso en los últimos 5 segundos
                     ultimoSegundo = segundo;
                 }
 
                 modo.Actualizar(dt);
-                if (!modo.Mantener && Entrada.Disparo()) modo.Disparar();
+                if (!modo.Mantener && Entrada.Disparo())
+                {
+                    modo.Disparar();          // Primero se dispara (el rayo sale derecho)...
+                    jugador.Retroceso();      // ...y después el golpe visual, que no cambia hacia dónde apuntas
+                }
 
                 if (modo.terminado || (modo.PorTiempo && modo.tiempoRestante <= 0f)) Terminar();
                 break;
 
             case Estado.Pausa:
+                // Si estás cambiando una tecla en Ajustes, Esc solo cancela eso
+                if (interfaz.CapturandoTecla) break;
                 if (Entrada.Escape())
                 {
                     if (interfaz.EnOpciones) interfaz.MostrarPausa();
@@ -126,6 +147,7 @@ public class Juego : MonoBehaviour
         Reiniciar();
     }
 
+    // Prepara una partida nueva del modo elegido y arranca la cuenta regresiva
     public void Reiniciar()
     {
         if (infoActual == null) return;
@@ -136,6 +158,7 @@ public class Juego : MonoBehaviour
         modo.info = infoActual;
         modo.dificultad = Configuracion.Dificultad;
         modo.tiempoRestante = Configuracion.Duracion;
+        Sonidos.UsarCategoria(infoActual.categoria);
 
         arena.ActivarObstaculos(modo.UsaMovimiento);
         jugador.Colocar(modo.PosicionJugador, modo.DireccionInicial);
@@ -148,34 +171,55 @@ public class Juego : MonoBehaviour
         ultimoSegundo = 0;
         BloquearCursor(true);
         interfaz.MostrarHUD();
+        Musica.Partida();
     }
 
+    // Termina la cuenta regresiva: ahora sí se juega
     void Comenzar()
     {
         estado = Estado.Jugando;
         jugador.puedeMoverse = modo.UsaMovimiento;
         Sonidos.Inicio();
-        interfaz.MensajeCentro("¡YA!", 0.5f, modo.info.color, true);
+        interfaz.MensajeCentro("¡YA!", 0.5f, Estilo.Acento, true);
         modo.Preparar();
     }
 
+    // La partida terminó: se guardan récord e historial y se muestran los resultados
     void Terminar()
     {
         estado = Estado.Resultados;
         Resultado r = modo.ObtenerResultado();
         int anterior = Records.MejorPuntaje(infoActual.id, modo.dificultad);
         bool nuevo = Records.Registrar(infoActual.id, modo.dificultad, r.puntaje, r.precision);
+        bool esRecord = nuevo && r.puntaje > 0;
 
-        if (nuevo && r.puntaje > 0) Sonidos.Record();
+        if (esRecord) Sonidos.Record();
         else Sonidos.Fin();
 
-        string subtitulo = "Dificultad " + Configuracion.NombresDificultad[modo.dificultad] + "     " +
-                           (modo.PorTiempo ? Mathf.RoundToInt(modo.tiempoJugado) + " segundos" : "Duró " + modo.tiempoJugado.ToString("0.0") + " s");
+        // Se guarda la partida en el historial (de aquí salen todos los gráficos)
+        Sesion sesion = new Sesion
+        {
+            modo = infoActual.id,
+            dificultad = modo.dificultad,
+            puntaje = r.puntaje,
+            precision = r.precision,
+            aciertos = modo.aciertos,
+            disparos = modo.disparos,
+            reaccion = modo.ReaccionMedia(),
+            mejorRacha = modo.mejorRacha,
+            duracion = modo.tiempoJugado,
+            fecha = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            record = esRecord
+        };
+        Historial.Agregar(sesion);
+
+        string subtitulo = Configuracion.NombresDificultad[modo.dificultad] + "   ·   " +
+                           (modo.PorTiempo ? Mathf.RoundToInt(modo.tiempoJugado) + " segundos" : "duró " + Estilo.Duracion(modo.tiempoJugado));
         LimpiarModo();
         jugador.controlActivo = false;
         jugador.puedeMoverse = false;
         BloquearCursor(false);
-        interfaz.MostrarResultados(infoActual, r, subtitulo, anterior, nuevo && r.puntaje > 0);
+        interfaz.MostrarResultados(infoActual, r, sesion, subtitulo, anterior, esRecord);
     }
 
     public void Pausar()
@@ -183,13 +227,13 @@ public class Juego : MonoBehaviour
         if (estado != Estado.Jugando && estado != Estado.Cuenta) return;
         estadoAntesDePausa = estado;
         estado = Estado.Pausa;
-        Time.timeScale = 0f;
+        Time.timeScale = 0f;   // Detiene el tiempo del juego: los objetivos se congelan
         jugador.controlActivo = false;
         BloquearCursor(false);
+        Sonidos.Pausa();
+        Musica.Pausar(true);
         interfaz.MostrarPausa();
     }
-
-    Estado estadoAntesDePausa;
 
     public void Reanudar()
     {
@@ -198,6 +242,7 @@ public class Juego : MonoBehaviour
         Time.timeScale = 1f;
         jugador.controlActivo = true;
         BloquearCursor(true);
+        Musica.Pausar(false);
         interfaz.MostrarHUD();
     }
 
@@ -237,13 +282,14 @@ public class Juego : MonoBehaviour
 #endif
     }
 
+    // Durante la partida el cursor se esconde y queda fijo al centro; en los menús se ve normal
     static void BloquearCursor(bool bloquear)
     {
         Cursor.lockState = bloquear ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !bloquear;
     }
 
-    // Si el jugador cambia de ventana en medio de una partida, se pausa
+    // Si el jugador cambia de ventana en medio de una partida, se pausa solo
     void OnApplicationFocus(bool enfocado)
     {
         if (!enfocado) Pausar();
@@ -253,7 +299,8 @@ public class Juego : MonoBehaviour
 
     // ---------- Disparo ----------
 
-    // Qué hay bajo la mira: el objetivo, si fue en la cabeza y el punto del impacto
+    // ¿Qué hay justo en el centro de la pantalla (donde está la mira)?
+    // Devuelve el objetivo, si fue en la cabeza y el punto exacto del impacto.
     public bool Apuntar(out Objetivo objetivo, out bool cabeza, out Vector3 punto)
     {
         objetivo = null;

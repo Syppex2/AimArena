@@ -1,7 +1,11 @@
 using UnityEngine;
 
-// Modos de seguimiento: se mantiene el clic y hay que tener la mira encima del objetivo
-// el mayor tiempo posible. Cada segundo sobre el objetivo vale 100 puntos.
+// Modos de seguimiento (tracking): se mantiene apretado el clic y hay que tener la mira
+// encima del objetivo el mayor tiempo posible. Cada segundo encima vale 100 puntos.
+//
+// Cómo se mide: en cada frame se lanza el rayo de la mira. Si toca al objetivo mientras el clic
+// está apretado, se suma el tiempo de ese frame (dt) al "tiempo sobre el objetivo".
+// La precisión es: tiempo sobre el objetivo / tiempo con el clic apretado.
 public abstract class ModoTracking : ModoBase
 {
     protected Objetivo objetivo;

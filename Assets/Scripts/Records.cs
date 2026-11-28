@@ -1,6 +1,11 @@
 using UnityEngine;
 
-// Guarda el mejor puntaje, la mejor precisión y la cantidad de partidas de cada modo y dificultad.
+// ¿QUÉ ES ESTO?
+// Guarda tus mejores marcas: el mejor puntaje, la mejor precisión y cuántas partidas jugaste,
+// separadas por modo y por dificultad. Usa PlayerPrefs (la "libreta" de Unity, ver Configuracion.cs).
+//
+// Cada dato se guarda con un nombre armado así: "rec_puntaje_gridshot_1"
+// (dato _ modo _ dificultad). Así no se mezclan los récords de distintos modos.
 public static class Records
 {
     static string Clave(string dato, string modo, int dificultad) => $"rec_{dato}_{modo}_{dificultad}";

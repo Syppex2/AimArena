@@ -1,8 +1,16 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Un objetivo al que se le puede disparar: una esfera o un muñeco.
-// El modo de juego decide qué pasa al acertarle, cómo se mueve y cuándo desaparece.
+// ¿QUÉ ES ESTO?
+// El componente que lleva cada cosa a la que se le puede disparar (una esfera o un muñeco).
+// Guarda sus datos: si sigue vivo, cuánta vida tiene, cuántos segundos lleva en pantalla, etc.
+//
+// El objetivo NO decide qué pasa cuando le aciertan: eso lo decide el modo de juego al que pertenece.
+// El objetivo solo se anima al aparecer, se mueve (si el modo le dio una función de movimiento)
+// y avisa al modo cuando se le acabó el tiempo.
+//
+// Un "MonoBehaviour" es un script que se pega a un objeto de Unity. Unity llama solo a su Update()
+// en cada frame.
 public class Objetivo : MonoBehaviour
 {
     public ModoBase modo;

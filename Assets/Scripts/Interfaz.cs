@@ -4,38 +4,59 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
-// Toda la interfaz se arma por código con uGUI: menú, selección de modo, opciones,
-// estadísticas, HUD de la partida, pausa y resultados.
-public class Interfaz : MonoBehaviour
+// ¿QUÉ ES ESTO?
+// Toda la interfaz del juego (menús, botones, gráficos, HUD) se arma desde código en esta clase.
+// No hay nada dibujado a mano en el editor de Unity: cada botón se crea con "new GameObject(...)".
+//
+// La clase es tan grande que está repartida en varios archivos (por eso dice "partial"):
+//   Interfaz.cs          -> lo básico: capas, menú lateral, navegación y piezas reutilizables (botones, sliders...)
+//   InterfazMenu.cs      -> pantallas Inicio y Entrenar (la biblioteca de ejercicios)
+//   InterfazDatos.cs     -> pantallas Estadísticas, Historial, Récords y Perfil
+//   InterfazAjustes.cs   -> pantalla Ajustes
+//   InterfazPartida.cs   -> lo que se ve jugando: HUD, mira, pausa y resultados
+//
+// CÓMO SE UBICAN LAS COSAS EN PANTALLA
+// Unity usa "RectTransform" para posicionar elementos de interfaz. Cada uno tiene "anclas" (anchors):
+// puntos del padre a los que se pega. Si un panel se ancla a la izquierda y a la derecha, se estira solo
+// cuando la pantalla es más ancha. Así la interfaz se adapta a cualquier resolución.
+// Las funciones TL, FilaH, Llenar, etc. (al final) son atajos para no repetir esas 5 líneas cada vez.
+public partial class Interfaz : MonoBehaviour
 {
-    // ---------- Colores ----------
-    static readonly Color ColorFondo = new Color(0.035f, 0.045f, 0.065f, 0.90f);
-    static readonly Color ColorPanel = new Color(0.09f, 0.11f, 0.15f, 0.97f);
-    static readonly Color ColorTarjeta = new Color(0.13f, 0.16f, 0.21f, 1f);
-    static readonly Color ColorBoton = new Color(0.17f, 0.21f, 0.27f, 1f);
-    static readonly Color ColorTextoSuave = new Color(0.64f, 0.69f, 0.77f);
-    static readonly Color ColorAcento = new Color(0.20f, 0.85f, 0.95f);
-    static readonly Color ColorDorado = new Color(1f, 0.82f, 0.25f);
+    public enum Seccion { Inicio, Entrenar, Estadisticas, Historial, Records, Perfil, Ajustes }
 
     Juego juego;
-    Font fuente;
-    Sprite spriteRedondeado, spriteCirculo;
     RectTransform lienzo;
 
-    GameObject menu, modos, opciones, estadisticas, hud, pausa, resultados;
-    bool opcionesDesdePausa;
+    // Las "capas" son grupos que se muestran u ocultan juntos
+    GameObject capaMenu;       // Menú lateral + contenido de cada sección
+    RectTransform contenido;   // Zona a la derecha del menú lateral, donde va cada sección
 
-    public bool EnOpciones => opciones != null && opciones.activeSelf;
+    readonly Dictionary<Seccion, RectTransform> secciones = new Dictionary<Seccion, RectTransform>();
+    readonly Dictionary<Seccion, Action> refrescar = new Dictionary<Seccion, Action>();
+    readonly Dictionary<Seccion, Elemento> botonesNav = new Dictionary<Seccion, Elemento>();
+    Seccion seccionActual = Seccion.Inicio;
 
-    // ---------- Construcción ----------
+    GameObject navegacion, volverPartida;
+    Text nombreLateral, detalleLateral, inicialLateral;
+    bool ajustesDesdePausa;
+
+    // Para las transiciones suaves: cada pantalla que aparece se va haciendo visible de a poco
+    readonly Dictionary<CanvasGroup, float> apareciendo = new Dictionary<CanvasGroup, float>();
+
+    // Juego pregunta esto para saber si Esc debe volver a la pausa
+    public bool EnOpciones => ajustesDesdePausa && capaMenu != null && capaMenu.activeSelf;
+
+    // =====================================================================
+    // CONSTRUCCIÓN
+    // =====================================================================
 
     public void Construir(Juego j)
     {
         juego = j;
-        fuente = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        spriteRedondeado = CrearSpriteRedondeado(64, 16);
-        spriteCirculo = CrearSpriteRedondeado(64, 32);
+        Estilo.Cargar();
 
+        // El Canvas es la "hoja" donde se dibuja toda la interfaz.
+        // CanvasScaler hace que la interfaz se diseñe para 1920x1080 y se agrande o achique según la pantalla.
         GameObject go = new GameObject("Interfaz", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         Canvas canvas = go.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -44,733 +65,534 @@ public class Interfaz : MonoBehaviour
         escalador.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         escalador.referenceResolution = new Vector2(1920f, 1080f);
         escalador.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        escalador.matchWidthOrHeight = 0.5f;
+        escalador.matchWidthOrHeight = 0.5f;   // Mitad por ancho y mitad por alto: se ve bien en 16:9, 16:10, 4:3 y ultrawide
         lienzo = (RectTransform)go.transform;
 
+        // El EventSystem es el que detecta los clics del mouse sobre la interfaz
         if (FindFirstObjectByType<EventSystem>() == null)
             new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
 
         ConstruirHUD();
-        ConstruirMenu();
-        ConstruirModos();
-        ConstruirOpciones();
-        ConstruirEstadisticas();
+        ConstruirCapaMenu();
         ConstruirPausa();
         ConstruirResultados();
     }
 
-    // ---------- Pantallas ----------
-
-    void Mostrar(GameObject pantalla)
+    void ConstruirCapaMenu()
     {
-        foreach (GameObject p in new[] { menu, modos, opciones, estadisticas, pausa, resultados })
-            p.SetActive(p == pantalla);
-        bool enPartida = juego.estado == Juego.Estado.Cuenta || juego.estado == Juego.Estado.Jugando || juego.estado == Juego.Estado.Pausa;
-        hud.SetActive(enPartida);
+        capaMenu = N("Menu", lienzo).gameObject;
+        Estirar((RectTransform)capaMenu.transform);
+
+        // Fondo casi opaco: deja adivinar la arena que gira detrás
+        Image fondo = Img(capaMenu.transform, Estilo.ConAlfa(Estilo.Fondo, 0.94f), "Fondo");
+        Estirar(fondo.rectTransform);
+
+        ConstruirLateral();
+
+        contenido = N("Contenido", capaMenu.transform);
+        Llenar(contenido, 280f + 64f, 48f, 64f, 40f);
+
+        CrearSeccion(Seccion.Inicio, ConstruirInicio);
+        CrearSeccion(Seccion.Entrenar, ConstruirEntrenar);
+        CrearSeccion(Seccion.Estadisticas, ConstruirEstadisticas);
+        CrearSeccion(Seccion.Historial, ConstruirHistorial);
+        CrearSeccion(Seccion.Records, ConstruirRecords);
+        CrearSeccion(Seccion.Perfil, ConstruirPerfil);
+        CrearSeccion(Seccion.Ajustes, ConstruirAjustes);
+    }
+
+    // Crea el contenedor vacío de una sección y llama a la función que la llena
+    void CrearSeccion(Seccion s, Action<RectTransform> construir)
+    {
+        RectTransform rt = N(s.ToString(), contenido);
+        Estirar(rt);
+        rt.gameObject.AddComponent<CanvasGroup>();
+        secciones[s] = rt;
+        construir(rt);
+        rt.gameObject.SetActive(false);
+    }
+
+    // ---------- Menú lateral ----------
+
+    static readonly Seccion[] ordenNav = { Seccion.Inicio, Seccion.Entrenar, Seccion.Estadisticas, Seccion.Historial, Seccion.Records, Seccion.Perfil, Seccion.Ajustes };
+    static readonly string[] nombresNav = { "Inicio", "Entrenar", "Estadísticas", "Historial", "Récords", "Perfil", "Ajustes" };
+    static readonly Icono.Tipo[] iconosNav = { Icono.Tipo.Inicio, Icono.Tipo.Entrenar, Icono.Tipo.Estadisticas, Icono.Tipo.Historial, Icono.Tipo.Records, Icono.Tipo.Perfil, Icono.Tipo.Ajustes };
+
+    void ConstruirLateral()
+    {
+        Image lateral = Img(capaMenu.transform, Estilo.Lateral, "Lateral");
+        RectTransform rl = lateral.rectTransform;
+        rl.anchorMin = new Vector2(0f, 0f);
+        rl.anchorMax = new Vector2(0f, 1f);
+        rl.pivot = new Vector2(0f, 0.5f);
+        rl.sizeDelta = new Vector2(280f, 0f);
+        rl.anchoredPosition = Vector2.zero;
+        Image borde = Img(rl, Estilo.Linea, "Borde");
+        borde.rectTransform.anchorMin = new Vector2(1f, 0f);
+        borde.rectTransform.anchorMax = new Vector2(1f, 1f);
+        borde.rectTransform.pivot = new Vector2(1f, 0.5f);
+        borde.rectTransform.sizeDelta = new Vector2(1f, 0f);
+
+        // Logo: una mira dibujada + el nombre del juego
+        Icono logo = Ico(rl, Icono.Tipo.Mira, Estilo.Acento, 2.2f);
+        TL(logo.rectTransform, 32f, 44f, 30f, 30f);
+        Text nombre = T(rl, "AIM ARENA", Estilo.Condensada, 30, Estilo.Texto);
+        TL(nombre.rectTransform, 74f, 40f, 190f, 38f);
+        Text subtitulo = T(rl, "ENTRENADOR DE PUNTERÍA", Estilo.Media, 12, Estilo.TextoTer);
+        TL(subtitulo.rectTransform, 75f, 74f, 190f, 18f);
+
+        // Las opciones de navegación
+        navegacion = N("Navegacion", rl).gameObject;
+        Estirar((RectTransform)navegacion.transform);
+        for (int i = 0; i < ordenNav.Length; i++)
+        {
+            Seccion s = ordenNav[i];
+            Elemento e = ItemNav(navegacion.transform, nombresNav[i], iconosNav[i], 132f + i * 52f);
+            e.sonido = false;   // IrA ya hace su propio sonido
+            e.alClic = () => IrA(s);
+            botonesNav[s] = e;
+        }
+
+        // Opción que solo aparece cuando entras a Ajustes desde la pausa
+        volverPartida = N("VolverPartida", rl).gameObject;
+        Estirar((RectTransform)volverPartida.transform);
+        Elemento volver = ItemNav(volverPartida.transform, "Volver a la partida", Icono.Tipo.Volver, 132f);
+        volver.alClic = MostrarPausa;
+        volverPartida.SetActive(false);
+
+        // Abajo: el jugador (lleva al perfil) y el botón Salir
+        Elemento jugador = CrearElemento(navegacion.transform, "Jugador");
+        jugador.fondoHover = Estilo.ConAlfa(Estilo.PanelAlto, 0.6f);
+        RectTransform rj = (RectTransform)jugador.transform;
+        rj.anchorMin = new Vector2(0f, 0f);
+        rj.anchorMax = new Vector2(1f, 0f);
+        rj.pivot = new Vector2(0.5f, 0f);
+        rj.offsetMin = new Vector2(16f, 84f);
+        rj.offsetMax = new Vector2(-16f, 148f);
+        jugador.alClic = () => IrA(Seccion.Perfil);
+        Disco avatar = N("Avatar", rj).gameObject.AddComponent<Disco>();
+        avatar.color = Estilo.PanelAlto;
+        avatar.raycastTarget = false;
+        LeftMid(avatar.rectTransform, 12f, 40f, 40f);
+        inicialLateral = T(avatar.rectTransform, "J", Estilo.Seminegrita, 18, Estilo.Acento, TextAnchor.MiddleCenter);
+        nombreLateral = T(rj, "Jugador", Estilo.Media, 17, Estilo.Texto);
+        Rango(nombreLateral.rectTransform, 0f, 1f, 12f, 22f, 64f, 8f);
+        detalleLateral = T(rj, "", Estilo.Regular, 14, Estilo.TextoTer);
+        Rango(detalleLateral.rectTransform, 0f, 1f, 34f, 20f, 64f, 8f);
+
+        Elemento salir = ItemNav(rl, "Salir", Icono.Tipo.Salir, 0f);
+        RectTransform rs = (RectTransform)salir.transform;
+        rs.anchorMin = new Vector2(0f, 0f);
+        rs.anchorMax = new Vector2(1f, 0f);
+        rs.pivot = new Vector2(0.5f, 0f);
+        rs.offsetMin = new Vector2(0f, 24f);
+        rs.offsetMax = new Vector2(0f, 72f);
+        salir.alClic = juego.Salir;
+    }
+
+    // Una opción del menú lateral: icono + texto + barrita a la izquierda cuando está seleccionada
+    Elemento ItemNav(Transform padre, string texto, Icono.Tipo icono, float y)
+    {
+        Elemento e = CrearElemento(padre, texto);
+        FilaH((RectTransform)e.transform, 0f, 0f, y, 48f);
+        e.fondoNormal = Estilo.ConAlfa(Estilo.PanelAlto, 0f);
+        e.fondoHover = Estilo.ConAlfa(Estilo.PanelAlto, 0.6f);
+        e.fondoSeleccionado = Estilo.PanelAlto;
+        e.fondoPresionado = Estilo.Panel;
+
+        Image barra = Img(e.transform, Estilo.Acento, "Barra");
+        barra.rectTransform.anchorMin = new Vector2(0f, 0f);
+        barra.rectTransform.anchorMax = new Vector2(0f, 1f);
+        barra.rectTransform.pivot = new Vector2(0f, 0.5f);
+        barra.rectTransform.sizeDelta = new Vector2(3f, 0f);
+        e.barra = barra;
+
+        Icono ic = Ico(e.transform, icono, Estilo.TextoSec, 1.8f);
+        LeftMid(ic.rectTransform, 32f, 20f, 20f);
+        e.icono = ic;
+
+        Text t = T(e.transform, texto, Estilo.Media, 19, Estilo.TextoSec);
+        Rango(t.rectTransform, 0f, 1f, 0f, 48f, 68f, 12f);
+        e.etiqueta = t;
+        e.Aplicar(true);
+        return e;
+    }
+
+    // =====================================================================
+    // NAVEGACIÓN
+    // =====================================================================
+
+    public void IrA(Seccion s)
+    {
+        if (capaMenu.activeSelf && s != seccionActual) Sonidos.Navegar();
+        seccionActual = s;
+        foreach (var par in secciones) par.Value.gameObject.SetActive(par.Key == s);
+        foreach (var par in botonesNav) par.Value.seleccionado = par.Key == s;
+        if (refrescar.TryGetValue(s, out Action accion)) accion();
+        Aparecer(secciones[s]);
+        RefrescarLateral();
         EventSystem.current?.SetSelectedGameObject(null);
     }
 
-    public void MostrarMenu() => Mostrar(menu);
-    public void MostrarHUD() { Mostrar(null); AplicarMira(); }
-    public void MostrarPausa() => Mostrar(pausa);
-
-    public void MostrarModos()
+    void RefrescarLateral()
     {
-        RefrescarTarjetas();
-        Mostrar(modos);
+        string nombre = Historial.Nombre;
+        nombreLateral.text = nombre;
+        inicialLateral.text = nombre.Length > 0 ? nombre.Substring(0, 1).ToUpper() : "J";
+        int n = Historial.Cantidad;
+        detalleLateral.text = n == 1 ? "1 partida jugada" : n + " partidas jugadas";
     }
 
-    void MostrarOpciones(bool desdePausa)
+    // Muestra solo las capas que corresponden y oculta las demás
+    void Capas(bool menu, bool hudVisible, bool pausaVisible, bool resultadosVisible)
     {
-        opcionesDesdePausa = desdePausa;
-        RefrescarOpciones();
-        Mostrar(opciones);
+        capaMenu.SetActive(menu);
+        hud.SetActive(hudVisible);
+        pausa.SetActive(pausaVisible);
+        resultados.SetActive(resultadosVisible);
     }
 
-    void VolverDeOpciones()
+    // Lo llama Juego al volver al menú
+    public void MostrarMenu() => MostrarMenu(Seccion.Inicio);
+
+    public void MostrarMenu(Seccion s)
     {
-        Configuracion.Guardar();
-        if (opcionesDesdePausa) MostrarPausa();
-        else MostrarMenu();
+        ajustesDesdePausa = false;
+        navegacion.SetActive(true);
+        volverPartida.SetActive(false);
+        Capas(true, false, false, false);
+        Musica.Menu();
+        IrA(s);
     }
 
-    void MostrarEstadisticas()
+    void AbrirAjustesDesdePausa()
     {
-        confirmarBorrado = false;
-        RefrescarEstadisticas();
-        Mostrar(estadisticas);
+        ajustesDesdePausa = true;
+        navegacion.SetActive(false);
+        volverPartida.SetActive(true);
+        Capas(true, false, false, false);
+        IrA(Seccion.Ajustes);
     }
 
-    void ElegirOtroModo()
+    void IrABiblioteca()
     {
         juego.SalirAlMenu();
-        MostrarModos();
+        MostrarMenu(Seccion.Entrenar);
     }
+
+    // =====================================================================
+    // CADA FRAME
+    // =====================================================================
 
     void Update()
     {
         float dt = Time.unscaledDeltaTime;
 
-        // Escape en los menús vuelve atrás
-        if (juego.estado == Juego.Estado.Menu && Entrada.Escape())
+        // Transiciones: cada pantalla nueva pasa de transparente a visible en 0,16 segundos
+        if (apareciendo.Count > 0)
         {
-            if (opciones.activeSelf) VolverDeOpciones();
-            else if (!menu.activeSelf) MostrarMenu();
-        }
-        else if (juego.estado == Juego.Estado.Resultados && Entrada.Escape()) ElegirOtroModo();
-
-        if (hud.activeSelf) ActualizarHUD(dt);
-    }
-
-    // =====================================================================
-    // HUD
-    // =====================================================================
-
-    RectTransform mira;
-    readonly List<Image> partesMira = new List<Image>();
-    Text textoTiempo, textoPuntaje, textoPrecision, textoRacha, textoModo, textoEstado, textoVidas;
-    Text textoMensaje, textoPopup;
-    Image destello;
-    RectTransform hitmarker;
-    readonly List<Image> partesHitmarker = new List<Image>();
-    GameObject radar;
-    readonly List<RectTransform> puntosRadar = new List<RectTransform>();
-
-    float tiempoMensaje, duracionMensaje, tiempoPopup, tiempoHitmarker, tiempoDestello;
-    bool pulsoMensaje;
-    Color colorMensaje, colorPopup, colorDestello;
-
-    void ConstruirHUD()
-    {
-        hud = Crear("HUD", lienzo).gameObject;
-        Estirar((RectTransform)hud.transform);
-
-        destello = Imagen(hud.transform, "Destello", Color.clear, false);
-        Estirar(destello.rectTransform);
-
-        mira = CrearMira(hud.transform, partesMira);
-
-        // Hitmarker: cuatro rayitas diagonales que aparecen al acertar
-        hitmarker = Crear("Hitmarker", hud.transform);
-        Colocar(hitmarker, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(60f, 60f));
-        for (int i = 0; i < 4; i++)
-        {
-            Image barra = Imagen(hitmarker, "Linea", new Color(1f, 1f, 1f, 0f), false);
-            float ang = 45f + 90f * i;
-            Vector2 dir = Quaternion.Euler(0f, 0f, ang) * Vector2.right;
-            Colocar(barra.rectTransform, new Vector2(0.5f, 0.5f), dir * 17f, new Vector2(12f, 3f));
-            barra.rectTransform.localRotation = Quaternion.Euler(0f, 0f, ang);
-            partesHitmarker.Add(barra);
-        }
-
-        // Arriba al centro: tiempo
-        Image fondoTiempo = Imagen(hud.transform, "FondoTiempo", new Color(0f, 0f, 0f, 0.45f), true);
-        Colocar(fondoTiempo.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -55f), new Vector2(190f, 70f));
-        textoTiempo = Texto(fondoTiempo.transform, "1:00", 44, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-
-        // Arriba a la izquierda: modo, estado y vidas
-        textoModo = TextoEn(hud.transform, "Modo", 30, Color.white, TextAnchor.UpperLeft, FontStyle.Bold, new Vector2(0f, 1f), new Vector2(250f, -50f), new Vector2(440f, 40f));
-        textoEstado = TextoEn(hud.transform, "", 22, ColorTextoSuave, TextAnchor.UpperLeft, FontStyle.Normal, new Vector2(0f, 1f), new Vector2(250f, -88f), new Vector2(440f, 30f));
-        textoVidas = TextoEn(hud.transform, "", 24, new Color(1f, 0.4f, 0.4f), TextAnchor.UpperLeft, FontStyle.Bold, new Vector2(0f, 1f), new Vector2(250f, -120f), new Vector2(440f, 32f));
-
-        // Arriba a la derecha: puntaje, precisión y racha
-        textoPuntaje = TextoEn(hud.transform, "0", 48, Color.white, TextAnchor.UpperRight, FontStyle.Bold, new Vector2(1f, 1f), new Vector2(-250f, -45f), new Vector2(440f, 56f));
-        textoPrecision = TextoEn(hud.transform, "", 22, ColorTextoSuave, TextAnchor.UpperRight, FontStyle.Normal, new Vector2(1f, 1f), new Vector2(-250f, -100f), new Vector2(440f, 30f));
-        textoRacha = TextoEn(hud.transform, "", 22, ColorTextoSuave, TextAnchor.UpperRight, FontStyle.Normal, new Vector2(1f, 1f), new Vector2(-250f, -130f), new Vector2(440f, 30f));
-
-        textoMensaje = TextoEn(hud.transform, "", 92, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 0.5f), new Vector2(0f, 150f), new Vector2(1400f, 130f));
-        Sombra(textoMensaje);
-        textoPopup = TextoEn(hud.transform, "", 26, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 0.5f), new Vector2(0f, -45f), new Vector2(300f, 40f));
-        Sombra(textoPopup);
-
-        TextoEn(hud.transform, "Esc: pausa     R: reiniciar", 20, new Color(1f, 1f, 1f, 0.35f), TextAnchor.LowerLeft, FontStyle.Normal, new Vector2(0f, 0f), new Vector2(250f, 30f), new Vector2(440f, 30f));
-
-        // Radar para el modo 360°
-        Image fondoRadar = Imagen(hud.transform, "Radar", new Color(0f, 0f, 0f, 0.45f), false);
-        fondoRadar.sprite = spriteCirculo;
-        Colocar(fondoRadar.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 120f), new Vector2(180f, 180f));
-        radar = fondoRadar.gameObject;
-        Image centro = Imagen(radar.transform, "Centro", Color.white, false);
-        centro.sprite = spriteCirculo;
-        Colocar(centro.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(10f, 10f));
-        Image frente = Imagen(radar.transform, "Frente", new Color(1f, 1f, 1f, 0.5f), false);
-        Colocar(frente.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 45f), new Vector2(2f, 80f));
-        for (int i = 0; i < 6; i++)
-        {
-            Image p = Imagen(radar.transform, "Punto", CatalogoModos.Orientacion, false);
-            p.sprite = spriteCirculo;
-            Colocar(p.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(16f, 16f));
-            puntosRadar.Add(p.rectTransform);
-        }
-    }
-
-    void ActualizarHUD(float dt)
-    {
-        ModoBase m = juego.modo;
-        if (m != null)
-        {
-            float t = m.PorTiempo ? Mathf.Max(0f, m.tiempoRestante) : m.tiempoJugado;
-            int seg = m.PorTiempo ? Mathf.CeilToInt(t) : Mathf.FloorToInt(t);
-            textoTiempo.text = (seg / 60) + ":" + (seg % 60).ToString("00");
-            textoTiempo.color = m.PorTiempo && seg <= 5 && juego.estado == Juego.Estado.Jugando ? new Color(1f, 0.4f, 0.35f) : Color.white;
-
-            textoModo.text = m.info.nombre;
-            textoModo.color = m.info.color;
-            textoEstado.text = Configuracion.NombresDificultad[m.dificultad] + (m.estado != "" ? "     " + m.estado : "");
-            textoVidas.text = m.vidas >= 0 ? "Vidas: " + Mathf.Max(0, m.vidas) + " / " + m.vidasMaximas : "";
-
-            textoPuntaje.text = m.puntaje.ToString("N0");
-            textoPrecision.text = "Precisión " + Mathf.RoundToInt(m.Precision * 100f) + " %";
-            textoRacha.text = m.Mantener ? "" : "Racha " + m.racha;
-
-            radar.SetActive(m.MostrarRadar);
-            if (m.MostrarRadar) ActualizarRadar(m);
-        }
-
-        // Mensaje central (cuenta regresiva, avisos)
-        if (duracionMensaje > 0f)
-        {
-            tiempoMensaje += dt;
-            float resto = duracionMensaje - tiempoMensaje;
-            Color c = colorMensaje;
-            c.a *= Mathf.Clamp01(resto / 0.2f);
-            textoMensaje.color = c;
-            float escala = pulsoMensaje ? Mathf.Lerp(1.5f, 1f, Mathf.Clamp01(tiempoMensaje / 0.15f)) : 1f;
-            textoMensaje.rectTransform.localScale = Vector3.one * escala;
-            if (resto <= 0f) textoMensaje.text = "";
-        }
-
-        if (tiempoPopup > 0f)
-        {
-            tiempoPopup -= dt;
-            Color c = colorPopup;
-            c.a = Mathf.Clamp01(tiempoPopup / 0.3f);
-            textoPopup.color = c;
-            textoPopup.rectTransform.anchoredPosition = new Vector2(0f, -45f - (0.5f - tiempoPopup) * 30f);
-        }
-
-        if (tiempoHitmarker > 0f)
-        {
-            tiempoHitmarker -= dt;
-            float a = Mathf.Clamp01(tiempoHitmarker / 0.15f);
-            foreach (Image i in partesHitmarker) { Color c = i.color; c.a = a; i.color = c; }
-        }
-
-        if (tiempoDestello > 0f)
-        {
-            tiempoDestello -= dt;
-            Color c = colorDestello;
-            c.a *= Mathf.Clamp01(tiempoDestello / 0.35f);
-            destello.color = c;
-        }
-    }
-
-    void ActualizarRadar(ModoBase m)
-    {
-        Transform jugador = juego.jugador.transform;
-        for (int i = 0; i < puntosRadar.Count; i++)
-        {
-            bool visible = i < m.objetivos.Count && m.objetivos[i] != null;
-            puntosRadar[i].gameObject.SetActive(visible);
-            if (!visible) continue;
-            Vector3 local = jugador.InverseTransformPoint(m.objetivos[i].transform.position);
-            Vector2 plano = new Vector2(local.x, local.z).normalized * 70f;
-            puntosRadar[i].anchoredPosition = plano;
-        }
-    }
-
-    public void MensajeCentro(string texto, float duracion, Color color, bool pulso = false)
-    {
-        textoMensaje.text = texto;
-        colorMensaje = color;
-        textoMensaje.color = color;
-        tiempoMensaje = 0f;
-        duracionMensaje = duracion < 0f ? float.MaxValue : duracion;
-        pulsoMensaje = pulso;
-        textoMensaje.rectTransform.localScale = Vector3.one;
-    }
-
-    public void OcultarMensaje()
-    {
-        if (textoMensaje == null) return;
-        textoMensaje.text = "";
-        duracionMensaje = 0f;
-    }
-
-    public void Popup(string texto, Color color)
-    {
-        textoPopup.text = texto;
-        colorPopup = color;
-        tiempoPopup = 0.5f;
-    }
-
-    public void Hitmarker(bool cabeza)
-    {
-        tiempoHitmarker = 0.18f;
-        Color c = cabeza ? ColorDorado : Color.white;
-        foreach (Image i in partesHitmarker) i.color = c;
-        hitmarker.localScale = Vector3.one * (cabeza ? 1.3f : 1f);
-    }
-
-    public void Destello(Color color)
-    {
-        colorDestello = color;
-        tiempoDestello = 0.35f;
-    }
-
-    // Mira: cuatro líneas y un punto central
-    RectTransform CrearMira(Transform padre, List<Image> partes)
-    {
-        RectTransform raiz = Crear("Mira", padre);
-        Colocar(raiz, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(40f, 40f));
-        Vector2[] dirs = { Vector2.up, Vector2.down, Vector2.left, Vector2.right };
-        foreach (Vector2 d in dirs)
-        {
-            Image contorno = Imagen(raiz, "Contorno", new Color(0f, 0f, 0f, 0.6f), false);
-            Colocar(contorno.rectTransform, new Vector2(0.5f, 0.5f), d * 9f, d.x != 0f ? new Vector2(10f, 4f) : new Vector2(4f, 10f));
-            Image linea = Imagen(raiz, "Linea", Color.white, false);
-            Colocar(linea.rectTransform, new Vector2(0.5f, 0.5f), d * 9f, d.x != 0f ? new Vector2(8f, 2f) : new Vector2(2f, 8f));
-            partes.Add(linea);
-        }
-        Image punto = Imagen(raiz, "Punto", Color.white, false);
-        Colocar(punto.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2f, 2f));
-        partes.Add(punto);
-        return raiz;
-    }
-
-    void AplicarMira()
-    {
-        foreach (Image i in partesMira) i.color = Configuracion.Color;
-        mira.localScale = Vector3.one * Configuracion.TamanoMira;
-        foreach (Image i in partesVistaMira) i.color = Configuracion.Color;
-        if (vistaMira != null) vistaMira.localScale = Vector3.one * Configuracion.TamanoMira * 2f;
-    }
-
-    // =====================================================================
-    // Menú principal
-    // =====================================================================
-
-    static readonly string[] Consejos =
-    {
-        "Consejo: baja la sensibilidad si te pasas de largo en los flicks.",
-        "Consejo: en Seguimiento mueve el brazo, no solo la muñeca.",
-        "Consejo: la precisión primero, la velocidad llega sola.",
-        "Consejo: en Galería de tiro apunta a la altura de la cabeza.",
-        "Consejo: juega el mismo modo varias veces para ver tu progreso.",
-        "Consejo: en el Duelo, muévete y dispara solo cuando te detienes."
-    };
-
-    void ConstruirMenu()
-    {
-        menu = Crear("Menu", lienzo).gameObject;
-        Estirar((RectTransform)menu.transform);
-
-        Image velo = Imagen(menu.transform, "Velo", new Color(0.02f, 0.03f, 0.05f, 0.35f), false);
-        Estirar(velo.rectTransform);
-
-        Image lateral = Imagen(menu.transform, "Lateral", ColorFondo, false);
-        lateral.rectTransform.anchorMin = new Vector2(0f, 0f);
-        lateral.rectTransform.anchorMax = new Vector2(0f, 1f);
-        lateral.rectTransform.pivot = new Vector2(0f, 0.5f);
-        lateral.rectTransform.sizeDelta = new Vector2(640f, 0f);
-        lateral.rectTransform.anchoredPosition = Vector2.zero;
-
-        Image linea = Imagen(lateral.transform, "Linea", ColorAcento, false);
-        linea.rectTransform.anchorMin = new Vector2(1f, 0f);
-        linea.rectTransform.anchorMax = new Vector2(1f, 1f);
-        linea.rectTransform.sizeDelta = new Vector2(4f, 0f);
-        linea.rectTransform.anchoredPosition = Vector2.zero;
-
-        TextoEn(lateral.transform, "AIM ARENA", 92, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold, new Vector2(0f, 0.5f), new Vector2(330f, 300f), new Vector2(520f, 110f));
-        TextoEn(lateral.transform, "Entrenador de puntería con " + Juego.Modos.Count + " minijuegos", 24, ColorAcento, TextAnchor.MiddleLeft, FontStyle.Normal, new Vector2(0f, 0.5f), new Vector2(330f, 230f), new Vector2(520f, 40f));
-
-        Boton(lateral.transform, "Jugar", new Vector2(0f, 0.5f), new Vector2(330f, 100f), new Vector2(520f, 76f), MostrarModos, ColorAcento, Color.black, 32);
-        Boton(lateral.transform, "Estadísticas", new Vector2(0f, 0.5f), new Vector2(330f, 4f), new Vector2(520f, 76f), MostrarEstadisticas);
-        Boton(lateral.transform, "Opciones", new Vector2(0f, 0.5f), new Vector2(330f, -92f), new Vector2(520f, 76f), () => MostrarOpciones(false));
-        Boton(lateral.transform, "Salir", new Vector2(0f, 0.5f), new Vector2(330f, -188f), new Vector2(520f, 76f), juego.Salir);
-
-        TextoEn(lateral.transform, Consejos[UnityEngine.Random.Range(0, Consejos.Length)], 20, ColorTextoSuave, TextAnchor.MiddleLeft, FontStyle.Italic, new Vector2(0f, 0f), new Vector2(330f, 110f), new Vector2(520f, 60f));
-        TextoEn(lateral.transform, "Hecho en Unity por Syppex2", 18, new Color(1f, 1f, 1f, 0.35f), TextAnchor.MiddleLeft, FontStyle.Normal, new Vector2(0f, 0f), new Vector2(330f, 50f), new Vector2(520f, 30f));
-    }
-
-    // =====================================================================
-    // Selección de modo
-    // =====================================================================
-
-    readonly List<KeyValuePair<InfoModo, Text>> textosRecord = new List<KeyValuePair<InfoModo, Text>>();
-    Selector selectorDificultadModos, selectorDuracion;
-
-    void ConstruirModos()
-    {
-        modos = Crear("Modos", lienzo).gameObject;
-        Estirar((RectTransform)modos.transform);
-        Image fondo = Imagen(modos.transform, "Fondo", ColorFondo, false);
-        Estirar(fondo.rectTransform);
-
-        TextoEn(modos.transform, "ELIGE UN MODO", 54, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 1f), new Vector2(0f, -75f), new Vector2(900f, 70f));
-        TextoEn(modos.transform, "Haz clic en un modo para empezar. La dificultad cambia el tamaño y la velocidad de los objetivos.", 22, ColorTextoSuave, TextAnchor.MiddleCenter, FontStyle.Normal, new Vector2(0.5f, 1f), new Vector2(0f, -125f), new Vector2(1400f, 34f));
-
-        const float ancho = 400f, alto = 210f, espacioX = 24f, espacioY = 22f;
-        for (int i = 0; i < Juego.Modos.Count; i++)
-        {
-            InfoModo info = Juego.Modos[i];
-            int col = i % 4, fila = i / 4;
-            Vector2 pos = new Vector2((col - 1.5f) * (ancho + espacioX), (1 - fila) * (alto + espacioY) + 25f);
-            CrearTarjeta(info, pos, new Vector2(ancho, alto));
-        }
-
-        selectorDificultadModos = CrearSelector(modos.transform, "Dificultad", new Vector2(0.5f, 0f), new Vector2(-560f, 80f),
-            () => Configuracion.NombresDificultad[Configuracion.Dificultad],
-            paso => { Configuracion.Dificultad = (Configuracion.Dificultad + paso + 3) % 3; RefrescarTarjetas(); });
-        selectorDuracion = CrearSelector(modos.transform, "Duración", new Vector2(0.5f, 0f), new Vector2(-60f, 80f),
-            () => Configuracion.Duracion + " s",
-            paso => { int n = Configuracion.Duraciones.Length; Configuracion.IndiceDuracion = (Configuracion.IndiceDuracion + paso + n) % n; });
-        Boton(modos.transform, "Volver", new Vector2(0.5f, 0f), new Vector2(620f, 80f), new Vector2(260f, 64f), MostrarMenu);
-    }
-
-    void CrearTarjeta(InfoModo info, Vector2 pos, Vector2 tam)
-    {
-        Button b = Boton(modos.transform, "", new Vector2(0.5f, 0.5f), pos, tam, () => juego.ElegirModo(info), ColorTarjeta);
-        Transform t = b.transform;
-
-        Image banda = Imagen(t, "Banda", info.color, false);
-        banda.rectTransform.anchorMin = new Vector2(0f, 1f);
-        banda.rectTransform.anchorMax = new Vector2(1f, 1f);
-        banda.rectTransform.pivot = new Vector2(0.5f, 1f);
-        banda.rectTransform.sizeDelta = new Vector2(-24f, 5f);
-        banda.rectTransform.anchoredPosition = new Vector2(0f, -10f);
-
-        TextoEn(t, info.nombre, 30, Color.white, TextAnchor.UpperLeft, FontStyle.Bold, new Vector2(0.5f, 1f), new Vector2(0f, -45f), new Vector2(tam.x - 40f, 40f));
-        TextoEn(t, info.categoria.ToUpper(), 17, info.color, TextAnchor.UpperLeft, FontStyle.Bold, new Vector2(0.5f, 1f), new Vector2(0f, -78f), new Vector2(tam.x - 40f, 24f));
-        TextoEn(t, info.descripcion, 19, ColorTextoSuave, TextAnchor.UpperLeft, FontStyle.Normal, new Vector2(0.5f, 1f), new Vector2(0f, -122f), new Vector2(tam.x - 40f, 56f));
-        Text record = TextoEn(t, "", 18, Color.white, TextAnchor.LowerLeft, FontStyle.Normal, new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(tam.x - 40f, 26f));
-        textosRecord.Add(new KeyValuePair<InfoModo, Text>(info, record));
-    }
-
-    void RefrescarTarjetas()
-    {
-        int d = Configuracion.Dificultad;
-        foreach (var par in textosRecord)
-        {
-            int mejor = Records.MejorPuntaje(par.Key.id, d);
-            par.Value.text = mejor > 0 ? "Récord: " + mejor.ToString("N0") + "     Partidas: " + Records.Partidas(par.Key.id, d) : "Sin récord todavía";
-            par.Value.color = mejor > 0 ? Color.white : new Color(1f, 1f, 1f, 0.4f);
-        }
-        selectorDificultadModos?.Refrescar();
-        selectorDuracion?.Refrescar();
-    }
-
-    // =====================================================================
-    // Opciones
-    // =====================================================================
-
-    Slider sliderSens, sliderFov, sliderVolumen, sliderMira;
-    Text valorSens, valorFov, valorVolumen, valorMira, textoEquivalencia;
-    Selector selectorColor;
-    RectTransform vistaMira;
-    readonly List<Image> partesVistaMira = new List<Image>();
-    bool refrescandoOpciones;
-
-    void ConstruirOpciones()
-    {
-        opciones = Crear("Opciones", lienzo).gameObject;
-        Estirar((RectTransform)opciones.transform);
-        Image fondo = Imagen(opciones.transform, "Fondo", ColorFondo, false);
-        Estirar(fondo.rectTransform);
-
-        Image panel = Imagen(opciones.transform, "Panel", ColorPanel, true);
-        Colocar(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1180f, 800f));
-        Transform p = panel.transform;
-
-        TextoEn(p, "OPCIONES", 50, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 1f), new Vector2(0f, -60f), new Vector2(800f, 64f));
-
-        float y = 250f;
-        sliderSens = FilaSlider(p, "Sensibilidad", y, 0.05f, 4f, v => { Configuracion.Sensibilidad = Mathf.Round(v * 100f) / 100f; RefrescarValores(); }, out valorSens);
-        textoEquivalencia = TextoEn(p, "", 19, ColorTextoSuave, TextAnchor.MiddleLeft, FontStyle.Normal, new Vector2(0.5f, 0.5f), new Vector2(-160f, y - 40f), new Vector2(700f, 28f));
-        y -= 110f;
-        sliderFov = FilaSlider(p, "Campo de visión", y, 60f, 110f, v => { Configuracion.CampoVision = Mathf.Round(v); RefrescarValores(); }, out valorFov);
-        y -= 90f;
-        sliderVolumen = FilaSlider(p, "Volumen", y, 0f, 1f, v => { Configuracion.Volumen = v; RefrescarValores(); }, out valorVolumen);
-        y -= 90f;
-        sliderMira = FilaSlider(p, "Tamaño de la mira", y, 0.5f, 2.5f, v => { Configuracion.TamanoMira = Mathf.Round(v * 10f) / 10f; RefrescarValores(); }, out valorMira);
-        y -= 90f;
-        selectorColor = CrearSelector(p, "Color de la mira", new Vector2(0.5f, 0.5f), new Vector2(-280f, y),
-            () => Configuracion.NombresColorMira[Configuracion.ColorMira],
-            paso => { int n = Configuracion.ColoresMira.Length; Configuracion.ColorMira = (Configuracion.ColorMira + paso + n) % n; AplicarMira(); });
-
-        // Vista previa de la mira
-        Image cuadro = Imagen(p, "VistaPrevia", new Color(0.2f, 0.23f, 0.29f), true);
-        Colocar(cuadro.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(430f, y - 50f), new Vector2(150f, 150f));
-        vistaMira = CrearMira(cuadro.transform, partesVistaMira);
-
-        Boton(p, "Restablecer", new Vector2(0.5f, 0f), new Vector2(-170f, 70f), new Vector2(300f, 64f), Restablecer);
-        Boton(p, "Volver", new Vector2(0.5f, 0f), new Vector2(170f, 70f), new Vector2(300f, 64f), VolverDeOpciones, ColorAcento, Color.black);
-    }
-
-    Slider FilaSlider(Transform padre, string nombre, float y, float min, float max, Action<float> alCambiar, out Text valor)
-    {
-        TextoEn(padre, nombre, 26, Color.white, TextAnchor.MiddleLeft, FontStyle.Normal, new Vector2(0.5f, 0.5f), new Vector2(-330f, y), new Vector2(360f, 40f));
-        Slider s = CrearSlider(padre, new Vector2(80f, y), new Vector2(420f, 30f), min, max);
-        valor = TextoEn(padre, "", 24, ColorAcento, TextAnchor.MiddleLeft, FontStyle.Bold, new Vector2(0.5f, 0.5f), new Vector2(430f, y), new Vector2(240f, 40f));
-        s.onValueChanged.AddListener(v => { if (!refrescandoOpciones) alCambiar(v); });
-        return s;
-    }
-
-    void RefrescarOpciones()
-    {
-        refrescandoOpciones = true;
-        sliderSens.value = Configuracion.Sensibilidad;
-        sliderFov.value = Configuracion.CampoVision;
-        sliderVolumen.value = Configuracion.Volumen;
-        sliderMira.value = Configuracion.TamanoMira;
-        refrescandoOpciones = false;
-        RefrescarValores();
-    }
-
-    void RefrescarValores()
-    {
-        valorSens.text = Configuracion.Sensibilidad.ToString("0.00");
-        textoEquivalencia.text = "Equivale más o menos a " + Configuracion.EquivalenteCS.ToString("0.00") + " en CS2 y " +
-                                 Configuracion.EquivalenteValorant.ToString("0.000") + " en Valorant";
-        float fov = Configuracion.CampoVision;
-        float aspecto = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
-        float horizontal = 2f * Mathf.Atan(Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad) * aspecto) * Mathf.Rad2Deg;
-        valorFov.text = Mathf.RoundToInt(fov) + "°  (" + Mathf.RoundToInt(horizontal) + "° horiz.)";
-        valorVolumen.text = Mathf.RoundToInt(Configuracion.Volumen * 100f) + " %";
-        valorMira.text = Configuracion.TamanoMira.ToString("0.0") + "x";
-        selectorColor.Refrescar();
-        AplicarMira();
-    }
-
-    void Restablecer()
-    {
-        Configuracion.Sensibilidad = 0.5f;
-        Configuracion.CampoVision = 70f;
-        Configuracion.Volumen = 0.7f;
-        Configuracion.TamanoMira = 1f;
-        Configuracion.ColorMira = 0;
-        RefrescarOpciones();
-    }
-
-    // =====================================================================
-    // Estadísticas
-    // =====================================================================
-
-    readonly List<Text[]> filasEstadisticas = new List<Text[]>();
-    Selector selectorDificultadStats;
-    Text textoTotales, textoBorrar;
-    bool confirmarBorrado;
-    int dificultadStats = 1;
-
-    void ConstruirEstadisticas()
-    {
-        estadisticas = Crear("Estadisticas", lienzo).gameObject;
-        Estirar((RectTransform)estadisticas.transform);
-        Image fondo = Imagen(estadisticas.transform, "Fondo", ColorFondo, false);
-        Estirar(fondo.rectTransform);
-
-        Image panel = Imagen(estadisticas.transform, "Panel", ColorPanel, true);
-        Colocar(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1320f, 940f));
-        Transform p = panel.transform;
-
-        TextoEn(p, "ESTADÍSTICAS", 50, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 1f), new Vector2(0f, -55f), new Vector2(800f, 64f));
-        dificultadStats = Configuracion.Dificultad;
-        selectorDificultadStats = CrearSelector(p, "Dificultad", new Vector2(0.5f, 1f), new Vector2(0f, -125f),
-            () => Configuracion.NombresDificultad[dificultadStats],
-            paso => { dificultadStats = (dificultadStats + paso + 3) % 3; RefrescarEstadisticas(); });
-
-        float[] columnas = { -400f, -110f, 90f, 290f, 490f };
-        string[] titulos = { "Modo", "Categoría", "Partidas", "Mejor puntaje", "Mejor precisión" };
-        float y = 280f;
-        for (int c = 0; c < columnas.Length; c++)
-            TextoEn(p, titulos[c], 21, ColorTextoSuave, c == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 0.5f), new Vector2(columnas[c], y), new Vector2(c == 0 ? 380f : 200f, 34f));
-
-        for (int i = 0; i < Juego.Modos.Count; i++)
-        {
-            y -= 47f;
-            if (i % 2 == 0)
+            List<CanvasGroup> claves = new List<CanvasGroup>(apareciendo.Keys);
+            foreach (CanvasGroup g in claves)
             {
-                Image franja = Imagen(p, "Franja", new Color(1f, 1f, 1f, 0.035f), true);
-                Colocar(franja.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, y), new Vector2(1220f, 44f));
+                if (g == null) { apareciendo.Remove(g); continue; }
+                float t = apareciendo[g] + dt;
+                apareciendo[g] = t;
+                float k = Mathf.Clamp01(t / 0.16f);
+                g.alpha = 1f - (1f - k) * (1f - k);   // Empieza rápido y frena al final
+                if (k >= 1f) apareciendo.Remove(g);
             }
-            Text[] fila = new Text[columnas.Length];
-            for (int c = 0; c < columnas.Length; c++)
-                fila[c] = TextoEn(p, "", 23, Color.white, c == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter, c == 0 ? FontStyle.Bold : FontStyle.Normal,
-                    new Vector2(0.5f, 0.5f), new Vector2(columnas[c], y), new Vector2(c == 0 ? 380f : 200f, 40f));
-            filasEstadisticas.Add(fila);
         }
 
-        textoTotales = TextoEn(p, "", 22, ColorTextoSuave, TextAnchor.MiddleLeft, FontStyle.Normal, new Vector2(0.5f, 0f), new Vector2(-400f, 70f), new Vector2(420f, 40f));
-        Button borrar = Boton(p, "Borrar récords", new Vector2(0.5f, 0f), new Vector2(120f, 70f), new Vector2(340f, 64f), BorrarRecords, new Color(0.45f, 0.16f, 0.18f));
-        textoBorrar = borrar.GetComponentInChildren<Text>();
-        Boton(p, "Volver", new Vector2(0.5f, 0f), new Vector2(460f, 70f), new Vector2(260f, 64f), MostrarMenu, ColorAcento, Color.black);
+        if (capaMenu.activeSelf) ActualizarMenu();
+        if (hud.activeSelf) ActualizarHUD(dt);
+        if (resultados.activeSelf) ActualizarResultados(dt);
     }
 
-    void RefrescarEstadisticas()
+    void ActualizarMenu()
     {
-        int total = 0;
-        for (int i = 0; i < Juego.Modos.Count; i++)
+        if (seccionActual == Seccion.Ajustes) ActualizarAjustes();
+        if (CapturandoTecla) return;
+
+        if (juego.estado == Juego.Estado.Menu)
         {
-            InfoModo m = Juego.Modos[i];
-            Text[] fila = filasEstadisticas[i];
-            int partidas = Records.Partidas(m.id, dificultadStats);
-            int mejor = Records.MejorPuntaje(m.id, dificultadStats);
-            float precision = Records.MejorPrecision(m.id, dificultadStats);
-            total += Records.PartidasTotales(m.id);
-
-            fila[0].text = m.nombre;
-            fila[0].color = m.color;
-            fila[1].text = m.categoria;
-            fila[1].color = ColorTextoSuave;
-            fila[2].text = partidas.ToString();
-            fila[3].text = mejor > 0 ? mejor.ToString("N0") : "-";
-            fila[4].text = partidas > 0 ? (precision * 100f).ToString("0.0") + " %" : "-";
+            if (Entrada.Escape() && seccionActual != Seccion.Inicio) { Sonidos.Volver(); IrA(Seccion.Inicio); }
+            if (Entrada.Confirmar() && seccionActual == Seccion.Entrenar) ComenzarSeleccionado();
         }
-        textoTotales.text = "Partidas jugadas en total: " + total;
-        textoBorrar.text = confirmarBorrado ? "¿Seguro? Clic otra vez" : "Borrar récords";
-        selectorDificultadStats.Refrescar();
     }
 
-    void BorrarRecords()
+    void Aparecer(Component c)
     {
-        if (!confirmarBorrado)
-        {
-            confirmarBorrado = true;
-        }
-        else
-        {
-            Records.BorrarTodo(Juego.Modos);
-            confirmarBorrado = false;
-        }
-        RefrescarEstadisticas();
+        CanvasGroup g = c.GetComponent<CanvasGroup>();
+        if (g == null) g = c.gameObject.AddComponent<CanvasGroup>();
+        g.alpha = 0f;
+        apareciendo[g] = 0f;
     }
 
     // =====================================================================
-    // Pausa
+    // PIEZAS REUTILIZABLES
     // =====================================================================
 
-    void ConstruirPausa()
+    // Crea un objeto de interfaz vacío dentro de "padre"
+    static RectTransform N(string nombre, Transform padre)
     {
-        pausa = Crear("Pausa", lienzo).gameObject;
-        Estirar((RectTransform)pausa.transform);
-        Image fondo = Imagen(pausa.transform, "Fondo", new Color(0.02f, 0.03f, 0.05f, 0.75f), false);
-        Estirar(fondo.rectTransform);
-
-        TextoEn(pausa.transform, "PAUSA", 80, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 0.5f), new Vector2(0f, 290f), new Vector2(800f, 100f));
-        Vector2 tam = new Vector2(460f, 70f);
-        Boton(pausa.transform, "Reanudar", new Vector2(0.5f, 0.5f), new Vector2(0f, 160f), tam, juego.Reanudar, ColorAcento, Color.black);
-        Boton(pausa.transform, "Reiniciar", new Vector2(0.5f, 0.5f), new Vector2(0f, 72f), tam, juego.Reiniciar);
-        Boton(pausa.transform, "Opciones", new Vector2(0.5f, 0.5f), new Vector2(0f, -16f), tam, () => MostrarOpciones(true));
-        Boton(pausa.transform, "Elegir otro modo", new Vector2(0.5f, 0.5f), new Vector2(0f, -104f), tam, ElegirOtroModo);
-        Boton(pausa.transform, "Menú principal", new Vector2(0.5f, 0.5f), new Vector2(0f, -192f), tam, juego.SalirAlMenu);
+        GameObject go = new GameObject(nombre, typeof(RectTransform));
+        go.transform.SetParent(padre, false);
+        return (RectTransform)go.transform;
     }
 
-    // =====================================================================
-    // Resultados
-    // =====================================================================
-
-    Text resModo, resSubtitulo, resPuntaje, resRecord;
-    readonly List<Text[]> resFilas = new List<Text[]>();
-
-    void ConstruirResultados()
+    // Un rectángulo de color
+    static Image Img(Transform padre, Color color, string nombre = "Imagen")
     {
-        resultados = Crear("Resultados", lienzo).gameObject;
-        Estirar((RectTransform)resultados.transform);
-        Image fondo = Imagen(resultados.transform, "Fondo", ColorFondo, false);
-        Estirar(fondo.rectTransform);
-
-        Image panel = Imagen(resultados.transform, "Panel", ColorPanel, true);
-        Colocar(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(960f, 900f));
-        Transform p = panel.transform;
-
-        resModo = TextoEn(p, "", 48, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 1f), new Vector2(0f, -60f), new Vector2(900f, 60f));
-        resSubtitulo = TextoEn(p, "", 22, ColorTextoSuave, TextAnchor.MiddleCenter, FontStyle.Normal, new Vector2(0.5f, 1f), new Vector2(0f, -105f), new Vector2(900f, 30f));
-        TextoEn(p, "PUNTAJE", 22, ColorTextoSuave, TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(400f, 30f));
-        resPuntaje = TextoEn(p, "", 110, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 1f), new Vector2(0f, -240f), new Vector2(900f, 130f));
-        resRecord = TextoEn(p, "", 26, ColorDorado, TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0.5f, 1f), new Vector2(0f, -320f), new Vector2(900f, 36f));
-
-        float y = -380f;
-        for (int i = 0; i < 7; i++)
-        {
-            Text nombre = TextoEn(p, "", 25, ColorTextoSuave, TextAnchor.MiddleLeft, FontStyle.Normal, new Vector2(0.5f, 1f), new Vector2(-150f, y), new Vector2(500f, 40f));
-            Text valor = TextoEn(p, "", 25, Color.white, TextAnchor.MiddleRight, FontStyle.Bold, new Vector2(0.5f, 1f), new Vector2(220f, y), new Vector2(360f, 40f));
-            resFilas.Add(new[] { nombre, valor });
-            y -= 46f;
-        }
-
-        Boton(p, "Reintentar (R)", new Vector2(0.5f, 0f), new Vector2(-300f, 70f), new Vector2(270f, 66f), juego.Reiniciar, ColorAcento, Color.black);
-        Boton(p, "Elegir modo", new Vector2(0.5f, 0f), new Vector2(0f, 70f), new Vector2(270f, 66f), ElegirOtroModo);
-        Boton(p, "Menú principal", new Vector2(0.5f, 0f), new Vector2(300f, 70f), new Vector2(270f, 66f), juego.SalirAlMenu);
+        Image img = N(nombre, padre).gameObject.AddComponent<Image>();
+        img.color = color;
+        img.raycastTarget = false;
+        return img;
     }
 
-    public void MostrarResultados(InfoModo info, Resultado r, string subtitulo, int recordAnterior, bool nuevoRecord)
+    // Un texto que ocupa todo su padre (después se reubica con TL, FilaH, etc.)
+    // "ajustar" = true hace que el texto largo baje a la siguiente línea en vez de salirse.
+    static Text T(Transform padre, string texto, Font fuente, int tam, Color color, TextAnchor alineacion = TextAnchor.MiddleLeft, bool ajustar = false)
     {
-        resModo.text = info.nombre;
-        resModo.color = info.color;
-        resSubtitulo.text = subtitulo;
-        resPuntaje.text = r.puntaje.ToString("N0");
-        resPuntaje.color = nuevoRecord ? ColorDorado : Color.white;
-        resRecord.text = nuevoRecord ? "¡NUEVO RÉCORD!" : recordAnterior > 0 ? "Récord: " + recordAnterior.ToString("N0") : "";
-        resRecord.color = nuevoRecord ? ColorDorado : ColorTextoSuave;
-
-        for (int i = 0; i < resFilas.Count; i++)
-        {
-            bool hay = i < r.filas.Count;
-            resFilas[i][0].text = hay ? r.filas[i].Key : "";
-            resFilas[i][1].text = hay ? r.filas[i].Value : "";
-        }
-        Mostrar(resultados);
+        RectTransform rt = N("Texto", padre);
+        Estirar(rt);
+        Text t = rt.gameObject.AddComponent<Text>();
+        t.font = fuente;
+        t.text = texto;
+        t.fontSize = tam;
+        t.color = color;
+        t.alignment = alineacion;
+        t.lineSpacing = 1.1f;
+        t.horizontalOverflow = ajustar ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
+        t.verticalOverflow = VerticalWrapMode.Overflow;
+        t.raycastTarget = false;
+        return t;
     }
 
-    // =====================================================================
-    // Piezas reutilizables
-    // =====================================================================
-
-    class Selector
+    static Icono Ico(Transform padre, Icono.Tipo tipo, Color color, float trazo = 2f)
     {
-        public Text valor;
-        public Func<string> texto;
-        public void Refrescar() => valor.text = texto();
+        Icono ic = N("Icono", padre).gameObject.AddComponent<Icono>();
+        ic.tipo = tipo;
+        ic.color = color;
+        ic.trazo = trazo;
+        ic.raycastTarget = false;
+        return ic;
     }
 
-    Selector CrearSelector(Transform padre, string titulo, Vector2 ancla, Vector2 pos, Func<string> texto, Action<int> cambiar)
+    // Línea divisoria de 1 píxel
+    static Image Divisor(Transform padre, float y, float izquierda = 0f, float derecha = 0f)
     {
-        RectTransform raiz = Crear("Selector " + titulo, padre);
-        Colocar(raiz, ancla, pos, new Vector2(460f, 60f));
-        TextoEn(raiz, titulo, 24, ColorTextoSuave, TextAnchor.MiddleLeft, FontStyle.Normal, new Vector2(0f, 0.5f), new Vector2(90f, 0f), new Vector2(180f, 40f));
-        Selector s = new Selector { texto = texto };
-        Boton(raiz, "<", new Vector2(0f, 0.5f), new Vector2(215f, 0f), new Vector2(50f, 50f), () => { cambiar(-1); s.Refrescar(); });
-        s.valor = TextoEn(raiz, texto(), 26, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold, new Vector2(0f, 0.5f), new Vector2(325f, 0f), new Vector2(160f, 40f));
-        Boton(raiz, ">", new Vector2(0f, 0.5f), new Vector2(435f, 0f), new Vector2(50f, 50f), () => { cambiar(1); s.Refrescar(); });
+        Image d = Img(padre, Estilo.Linea, "Divisor");
+        FilaH(d.rectTransform, izquierda, derecha, y, 1f);
+        return d;
+    }
+
+    // Un Elemento "vacío" (fondo transparente que recibe clics). Los botones se arman encima.
+    static Elemento CrearElemento(Transform padre, string nombre)
+    {
+        Image fondo = Img(padre, Color.clear, nombre);
+        fondo.raycastTarget = true;
+        Elemento e = fondo.gameObject.AddComponent<Elemento>();
+        e.fondo = fondo;
+        return e;
+    }
+
+    // Botón principal: fondo de color acento. Se usa para la acción más importante de cada pantalla.
+    static Elemento BotonPrimario(Transform padre, string texto, Action accion, int tam = 19)
+    {
+        Elemento e = CrearElemento(padre, texto);
+        e.fondoNormal = Estilo.Acento;
+        e.fondoHover = Color.Lerp(Estilo.Acento, Color.white, 0.2f);
+        e.fondoSeleccionado = Estilo.Acento;
+        e.fondoPresionado = Color.Lerp(Estilo.Acento, Color.black, 0.15f);
+        e.textoNormal = e.textoHover = e.textoSeleccionado = Estilo.SobreAcento;
+        e.textoDeshabilitado = Estilo.ConAlfa(Estilo.SobreAcento, 0.5f);
+        e.sonidoConfirmar = true;
+        Text t = T(e.transform, texto.ToUpper(), Estilo.Seminegrita, tam, Estilo.SobreAcento, TextAnchor.MiddleCenter);
+        e.etiqueta = t;
+        e.alClic = accion;
+        e.Aplicar(true);
+        return e;
+    }
+
+    // Botón secundario: solo un contorno fino
+    static Elemento BotonSecundario(Transform padre, string texto, Action accion, int tam = 17)
+    {
+        Elemento e = CrearElemento(padre, texto);
+        e.fondoNormal = Estilo.ConAlfa(Estilo.PanelAlto, 0f);
+        e.fondoHover = Estilo.PanelAlto;
+        e.fondoSeleccionado = Estilo.PanelAlto;
+        e.fondoPresionado = Estilo.Panel;
+        e.textoNormal = Estilo.Texto;
+        e.textoHover = Estilo.Texto;
+        Marco m = N("Borde", e.transform).gameObject.AddComponent<Marco>();
+        Estirar(m.rectTransform);
+        m.raycastTarget = false;
+        e.borde = m;
+        Text t = T(e.transform, texto, Estilo.Media, tam, Estilo.Texto, TextAnchor.MiddleCenter);
+        e.etiqueta = t;
+        e.alClic = accion;
+        e.Aplicar(true);
+        return e;
+    }
+
+    // Botón de solo texto, para acciones menores ("Ver todo", "Borrar"...)
+    static Elemento BotonTexto(Transform padre, string texto, Action accion, int tam = 16, TextAnchor alineacion = TextAnchor.MiddleLeft)
+    {
+        Elemento e = CrearElemento(padre, texto);
+        e.fondoNormal = e.fondoHover = e.fondoSeleccionado = e.fondoPresionado = Color.clear;
+        e.textoNormal = Estilo.TextoSec;
+        e.textoHover = Estilo.Acento;
+        Text t = T(e.transform, texto, Estilo.Media, tam, Estilo.TextoSec, alineacion);
+        e.etiqueta = t;
+        e.alClic = accion;
+        e.Aplicar(true);
+        return e;
+    }
+
+    // Encabezado de cada sección: título y una línea de explicación
+    static Text Encabezado(Transform padre, string titulo, string subtitulo)
+    {
+        Text t = T(padre, titulo, Estilo.Seminegrita, 34, Estilo.Texto);
+        FilaH(t.rectTransform, 0f, 0f, 0f, 42f);
+        Text s = T(padre, subtitulo, Estilo.Regular, 17, Estilo.TextoSec);
+        FilaH(s.rectTransform, 0f, 0f, 44f, 24f);
         return s;
     }
 
-    Slider CrearSlider(Transform padre, Vector2 pos, Vector2 tam, float min, float max)
+    // Etiqueta pequeña en mayúsculas para nombrar un bloque ("ACTIVIDAD", "PARTIDAS RECIENTES"...)
+    static Text Rotulo(Transform padre, string texto) =>
+        T(padre, texto.ToUpper(), Estilo.Seminegrita, 13, Estilo.TextoTer);
+
+    // ---------- Selector de opciones (por ejemplo Fácil | Normal | Difícil) ----------
+
+    public class Segmentado
     {
-        RectTransform raiz = Crear("Slider", padre);
-        Colocar(raiz, new Vector2(0.5f, 0.5f), pos, tam);
+        public readonly List<Elemento> opciones = new List<Elemento>();
+        public RectTransform raiz;
 
-        Image fondo = Imagen(raiz, "Fondo", new Color(0.22f, 0.26f, 0.33f), true);
-        fondo.rectTransform.anchorMin = new Vector2(0f, 0.5f);
-        fondo.rectTransform.anchorMax = new Vector2(1f, 0.5f);
-        fondo.rectTransform.sizeDelta = new Vector2(0f, 10f);
-        fondo.rectTransform.anchoredPosition = Vector2.zero;
+        public void Marcar(int indice)
+        {
+            for (int i = 0; i < opciones.Count; i++) opciones[i].seleccionado = i == indice;
+        }
 
-        RectTransform areaRelleno = Crear("Area relleno", raiz);
-        areaRelleno.anchorMin = new Vector2(0f, 0.5f);
-        areaRelleno.anchorMax = new Vector2(1f, 0.5f);
-        areaRelleno.sizeDelta = new Vector2(0f, 10f);
-        areaRelleno.anchoredPosition = Vector2.zero;
-        Image relleno = Imagen(areaRelleno, "Relleno", ColorAcento, true);
+        public void Habilitar(bool si)
+        {
+            foreach (Elemento e in opciones) e.deshabilitado = !si;
+        }
+    }
+
+    // estiloPestana = true: solo texto con una línea debajo (pestañas). false: cajitas pegadas con borde.
+    static Segmentado CrearSegmentado(Transform padre, string[] textos, Action<int> alElegir, bool estiloPestana = false, int tam = 16)
+    {
+        Segmentado s = new Segmentado { raiz = N("Selector", padre) };
+        if (!estiloPestana)
+        {
+            Marco borde = N("Borde", s.raiz).gameObject.AddComponent<Marco>();
+            Estirar(borde.rectTransform);
+            borde.color = Estilo.LineaFuerte;
+            borde.raycastTarget = false;
+        }
+        for (int i = 0; i < textos.Length; i++)
+        {
+            int indice = i;   // Copia del número: si usáramos "i" directo, todos los botones verían el último valor
+            Elemento e = CrearElemento(s.raiz, textos[i]);
+            RectTransform rt = (RectTransform)e.transform;
+            rt.anchorMin = new Vector2(i / (float)textos.Length, 0f);
+            rt.anchorMax = new Vector2((i + 1) / (float)textos.Length, 1f);
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            if (estiloPestana)
+            {
+                e.fondoNormal = e.fondoHover = e.fondoSeleccionado = e.fondoPresionado = Color.clear;
+            }
+            else
+            {
+                e.fondoNormal = Estilo.ConAlfa(Estilo.PanelAlto, 0f);
+                e.fondoHover = Estilo.ConAlfa(Estilo.PanelAlto, 0.6f);
+                e.fondoSeleccionado = Estilo.PanelAlto;
+                if (i > 0)
+                {
+                    Image sep = Img(rt, Estilo.LineaFuerte, "Separador");
+                    sep.rectTransform.anchorMin = new Vector2(0f, 0f);
+                    sep.rectTransform.anchorMax = new Vector2(0f, 1f);
+                    sep.rectTransform.sizeDelta = new Vector2(1f, 0f);
+                }
+            }
+            Image barra = Img(rt, Estilo.Acento, "Barra");
+            barra.rectTransform.anchorMin = new Vector2(0f, 0f);
+            barra.rectTransform.anchorMax = new Vector2(1f, 0f);
+            barra.rectTransform.pivot = new Vector2(0.5f, 0f);
+            barra.rectTransform.sizeDelta = new Vector2(estiloPestana ? -16f : -2f, 2f);
+            e.barra = barra;
+            Text t = T(rt, textos[i], Estilo.Media, tam, Estilo.TextoSec, TextAnchor.MiddleCenter);
+            e.etiqueta = t;
+            e.alClic = () => { s.Marcar(indice); alElegir(indice); };
+            e.Aplicar(true);
+            s.opciones.Add(e);
+        }
+        return s;
+    }
+
+    // ---------- Interruptor (sí / no) ----------
+
+    public class Interruptor
+    {
+        public Elemento elemento;
+        public Image pista;
+        public RectTransform perilla;
+
+        public void Marcar(bool encendido)
+        {
+            pista.color = encendido ? Estilo.Acento : Estilo.LineaFuerte;
+            perilla.anchoredPosition = new Vector2(encendido ? 13f : -13f, 0f);
+        }
+    }
+
+    static Interruptor CrearInterruptor(Transform padre, Func<bool> leer, Action<bool> escribir)
+    {
+        Interruptor it = new Interruptor();
+        Elemento e = CrearElemento(padre, "Interruptor");
+        e.fondoNormal = e.fondoHover = e.fondoSeleccionado = e.fondoPresionado = Color.clear;
+        it.elemento = e;
+        it.pista = Img(e.transform, Estilo.LineaFuerte, "Pista");
+        LeftMid(it.pista.rectTransform, 0f, 52f, 26f);
+        Image perilla = Img(it.pista.transform, Estilo.Texto, "Perilla");
+        perilla.rectTransform.anchorMin = perilla.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+        perilla.rectTransform.sizeDelta = new Vector2(18f, 18f);
+        it.perilla = perilla.rectTransform;
+        e.alClic = () => { bool nuevo = !leer(); escribir(nuevo); it.Marcar(nuevo); };
+        it.Marcar(leer());
+        return it;
+    }
+
+    // ---------- Deslizador (slider) ----------
+
+    static Slider CrearDeslizador(Transform padre, float min, float max)
+    {
+        RectTransform raiz = N("Deslizador", padre);
+        Image pista = Img(raiz, Estilo.LineaFuerte, "Pista");
+        pista.rectTransform.anchorMin = new Vector2(0f, 0.5f);
+        pista.rectTransform.anchorMax = new Vector2(1f, 0.5f);
+        pista.rectTransform.sizeDelta = new Vector2(0f, 4f);
+
+        RectTransform zonaRelleno = N("ZonaRelleno", raiz);
+        zonaRelleno.anchorMin = new Vector2(0f, 0.5f);
+        zonaRelleno.anchorMax = new Vector2(1f, 0.5f);
+        zonaRelleno.sizeDelta = new Vector2(0f, 4f);
+        Image relleno = Img(zonaRelleno, Estilo.Acento, "Relleno");
         relleno.rectTransform.sizeDelta = Vector2.zero;
 
-        RectTransform areaManija = Crear("Area manija", raiz);
-        Estirar(areaManija);
-        areaManija.offsetMin = new Vector2(12f, 0f);
-        areaManija.offsetMax = new Vector2(-12f, 0f);
-        Image manija = Imagen(areaManija, "Manija", Color.white, false);
-        manija.sprite = spriteCirculo;
-        manija.rectTransform.sizeDelta = new Vector2(28f, 0f);
+        RectTransform zonaManija = N("ZonaManija", raiz);
+        Estirar(zonaManija);
+        zonaManija.offsetMin = new Vector2(7f, 0f);
+        zonaManija.offsetMax = new Vector2(-7f, 0f);
+        Image manija = Img(zonaManija, Estilo.Texto, "Manija");
+        manija.rectTransform.sizeDelta = new Vector2(14f, -12f);
+        manija.raycastTarget = true;
+
+        // Para que el clic funcione en todo el ancho, toda la zona recibe clics (con un color invisible)
+        Image zonaClic = raiz.gameObject.AddComponent<Image>();
+        zonaClic.color = Color.clear;
 
         Slider s = raiz.gameObject.AddComponent<Slider>();
         s.fillRect = relleno.rectTransform;
@@ -780,95 +602,172 @@ public class Interfaz : MonoBehaviour
         s.minValue = min;
         s.maxValue = max;
         s.navigation = new Navigation { mode = Navigation.Mode.None };
+        ColorBlock cb = s.colors;
+        cb.normalColor = Color.white;
+        cb.highlightedColor = Estilo.Acento;
+        cb.pressedColor = Estilo.Acento;
+        cb.selectedColor = Color.white;
+        cb.colorMultiplier = 1f;
+        cb.fadeDuration = 0.08f;
+        s.colors = cb;
         return s;
     }
 
-    Button Boton(Transform padre, string etiqueta, Vector2 ancla, Vector2 pos, Vector2 tam, Action accion,
-                 Color? color = null, Color? colorTexto = null, int tamTexto = 26)
+    // ---------- Lista con barra de desplazamiento ----------
+
+    // Devuelve el "contenido" donde se agregan las filas; su altura total se fija con AlturaLista()
+    static RectTransform CrearLista(Transform padre, out ScrollRect scroll, out RectTransform vista)
     {
-        Color baseColor = color ?? ColorBoton;
-        Image img = Imagen(padre, "Boton " + etiqueta, Color.white, true);
-        img.raycastTarget = true;
-        Colocar(img.rectTransform, ancla, pos, tam);
+        vista = N("Lista", padre);
+        Image fondoClic = vista.gameObject.AddComponent<Image>();
+        fondoClic.color = Color.clear;                 // Invisible, pero hace que la rueda del mouse funcione en toda la lista
+        vista.gameObject.AddComponent<RectMask2D>();   // Recorta lo que se sale de la lista
 
-        Button b = img.gameObject.AddComponent<Button>();
-        b.targetGraphic = img;
-        ColorBlock cb = b.colors;
-        cb.normalColor = baseColor;
-        cb.highlightedColor = Color.Lerp(baseColor, Color.white, 0.18f);
-        cb.pressedColor = Color.Lerp(baseColor, Color.black, 0.2f);
-        cb.selectedColor = baseColor;
-        cb.disabledColor = new Color(baseColor.r, baseColor.g, baseColor.b, 0.4f);
-        cb.colorMultiplier = 1f;
-        cb.fadeDuration = 0.08f;
-        b.colors = cb;
-        b.navigation = new Navigation { mode = Navigation.Mode.None };
-        b.onClick.AddListener(() => { Sonidos.Clic(); accion(); });
+        RectTransform contenidoLista = N("ContenidoLista", vista);
+        contenidoLista.anchorMin = new Vector2(0f, 1f);
+        contenidoLista.anchorMax = new Vector2(1f, 1f);
+        contenidoLista.pivot = new Vector2(0.5f, 1f);
+        contenidoLista.sizeDelta = new Vector2(-16f, 0f);
+        contenidoLista.anchoredPosition = new Vector2(-8f, 0f);
 
-        if (etiqueta != "")
-            Texto(img.transform, etiqueta, tamTexto, colorTexto ?? Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-        return b;
+        // Barra de desplazamiento fina a la derecha
+        RectTransform barra = N("Barra", vista);
+        barra.anchorMin = new Vector2(1f, 0f);
+        barra.anchorMax = new Vector2(1f, 1f);
+        barra.pivot = new Vector2(1f, 0.5f);
+        barra.sizeDelta = new Vector2(4f, 0f);
+        Image fondoBarra = barra.gameObject.AddComponent<Image>();
+        fondoBarra.color = Estilo.Linea;
+        RectTransform zona = N("Zona", barra);
+        Estirar(zona);
+        Image manija = Img(zona, Estilo.TextoTer, "Manija");
+        manija.raycastTarget = true;
+        manija.rectTransform.sizeDelta = Vector2.zero;
+        Scrollbar sb = barra.gameObject.AddComponent<Scrollbar>();
+        sb.handleRect = manija.rectTransform;
+        sb.targetGraphic = manija;
+        sb.direction = Scrollbar.Direction.BottomToTop;
+        sb.navigation = new Navigation { mode = Navigation.Mode.None };
+
+        scroll = vista.gameObject.AddComponent<ScrollRect>();
+        scroll.content = contenidoLista;
+        scroll.viewport = vista;
+        scroll.horizontal = false;
+        scroll.vertical = true;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        scroll.scrollSensitivity = 40f;
+        scroll.verticalScrollbar = sb;
+        scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+        return contenidoLista;
     }
 
-    RectTransform Crear(string nombre, Transform padre)
+    static void AlturaLista(RectTransform contenidoLista, float alto)
     {
-        GameObject go = new GameObject(nombre, typeof(RectTransform));
-        go.transform.SetParent(padre, false);
-        return (RectTransform)go.transform;
+        contenidoLista.sizeDelta = new Vector2(contenidoLista.sizeDelta.x, alto);
+        contenidoLista.anchoredPosition = new Vector2(contenidoLista.anchoredPosition.x, 0f);
     }
 
-    Image Imagen(Transform padre, string nombre, Color color, bool redondeada)
+    // ---------- Atajos de posición ----------
+    // (x, y) se miden desde la esquina superior izquierda del padre: x hacia la derecha, y hacia abajo.
+
+    // Pegado arriba a la izquierda, con ancho y alto fijos
+    static void TL(RectTransform rt, float x, float y, float w, float h)
     {
-        RectTransform rt = Crear(nombre, padre);
-        Image img = rt.gameObject.AddComponent<Image>();
-        img.color = color;
-        img.raycastTarget = false;
-        if (redondeada)
-        {
-            img.sprite = spriteRedondeado;
-            img.type = Image.Type.Sliced;
-        }
-        return img;
+        rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
+        rt.pivot = new Vector2(0f, 1f);
+        rt.anchoredPosition = new Vector2(x, -y);
+        rt.sizeDelta = new Vector2(w, h);
     }
 
-    Text Texto(Transform padre, string contenido, int tam, Color color, TextAnchor alineacion, FontStyle estilo = FontStyle.Normal)
+    // Pegado arriba a la derecha
+    static void TR(RectTransform rt, float derecha, float y, float w, float h)
     {
-        RectTransform rt = Crear("Texto", padre);
-        Estirar(rt);
-        Text t = rt.gameObject.AddComponent<Text>();
-        t.font = fuente;
-        t.text = contenido;
-        t.fontSize = tam;
-        t.color = color;
-        t.alignment = alineacion;
-        t.fontStyle = estilo;
-        t.horizontalOverflow = HorizontalWrapMode.Wrap;
-        t.verticalOverflow = VerticalWrapMode.Overflow;
-        t.raycastTarget = false;
-        return t;
+        rt.anchorMin = rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(1f, 1f);
+        rt.anchoredPosition = new Vector2(-derecha, -y);
+        rt.sizeDelta = new Vector2(w, h);
     }
 
-    Text TextoEn(Transform padre, string contenido, int tam, Color color, TextAnchor alineacion, FontStyle estilo, Vector2 ancla, Vector2 pos, Vector2 caja)
+    // Pegado abajo a la izquierda
+    static void BL(RectTransform rt, float x, float abajo, float w, float h)
     {
-        Text t = Texto(padre, contenido, tam, color, alineacion, estilo);
-        Colocar(t.rectTransform, ancla, pos, caja);
-        return t;
+        rt.anchorMin = rt.anchorMax = new Vector2(0f, 0f);
+        rt.pivot = new Vector2(0f, 0f);
+        rt.anchoredPosition = new Vector2(x, abajo);
+        rt.sizeDelta = new Vector2(w, h);
     }
 
-    static void Sombra(Text t)
+    // Pegado abajo a la derecha
+    static void BR(RectTransform rt, float derecha, float abajo, float w, float h)
     {
-        Shadow s = t.gameObject.AddComponent<Shadow>();
-        s.effectColor = new Color(0f, 0f, 0f, 0.6f);
-        s.effectDistance = new Vector2(2f, -2f);
+        rt.anchorMin = rt.anchorMax = new Vector2(1f, 0f);
+        rt.pivot = new Vector2(1f, 0f);
+        rt.anchoredPosition = new Vector2(-derecha, abajo);
+        rt.sizeDelta = new Vector2(w, h);
     }
 
-    static void Colocar(RectTransform rt, Vector2 ancla, Vector2 pos, Vector2 tam)
+    // Una franja horizontal que se estira de izquierda a derecha, a cierta altura desde arriba
+    static void FilaH(RectTransform rt, float izquierda, float derecha, float y, float h)
     {
-        rt.anchorMin = ancla;
-        rt.anchorMax = ancla;
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.offsetMin = new Vector2(izquierda, -y - h);
+        rt.offsetMax = new Vector2(-derecha, -y);
+    }
+
+    // Una franja que ocupa solo una parte del ancho: desde x0 hasta x1 (fracciones: 0 = borde izquierdo, 1 = borde derecho)
+    static void Rango(RectTransform rt, float x0, float x1, float y, float h, float margenIzq = 0f, float margenDer = 0f)
+    {
+        rt.anchorMin = new Vector2(x0, 1f);
+        rt.anchorMax = new Vector2(x1, 1f);
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.offsetMin = new Vector2(margenIzq, -y - h);
+        rt.offsetMax = new Vector2(-margenDer, -y);
+    }
+
+    // Ocupa todo el padre dejando márgenes
+    static void Llenar(RectTransform rt, float izquierda, float arriba, float derecha, float abajo)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(izquierda, abajo);
+        rt.offsetMax = new Vector2(-derecha, -arriba);
+    }
+
+    // Una columna: de x0 a x1 (fracciones), dejando "arriba" y "abajo" píxeles libres
+    static void Bloque(RectTransform rt, float x0, float x1, float arriba, float abajo, float margenIzq = 0f, float margenDer = 0f)
+    {
+        rt.anchorMin = new Vector2(x0, 0f);
+        rt.anchorMax = new Vector2(x1, 1f);
+        rt.offsetMin = new Vector2(margenIzq, abajo);
+        rt.offsetMax = new Vector2(-margenDer, -arriba);
+    }
+
+    // Centrado verticalmente, a cierta distancia del borde izquierdo
+    static void LeftMid(RectTransform rt, float x, float w, float h)
+    {
+        rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
+        rt.pivot = new Vector2(0f, 0.5f);
+        rt.anchoredPosition = new Vector2(x, 0f);
+        rt.sizeDelta = new Vector2(w, h);
+    }
+
+    // Centrado verticalmente, a cierta distancia del borde derecho
+    static void RightMid(RectTransform rt, float derecha, float w, float h)
+    {
+        rt.anchorMin = rt.anchorMax = new Vector2(1f, 0.5f);
+        rt.pivot = new Vector2(1f, 0.5f);
+        rt.anchoredPosition = new Vector2(-derecha, 0f);
+        rt.sizeDelta = new Vector2(w, h);
+    }
+
+    static void Centro(RectTransform rt, float x, float y, float w, float h)
+    {
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
         rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.anchoredPosition = pos;
-        rt.sizeDelta = tam;
+        rt.anchoredPosition = new Vector2(x, y);
+        rt.sizeDelta = new Vector2(w, h);
     }
 
     static void Estirar(RectTransform rt)
@@ -879,26 +778,16 @@ public class Interfaz : MonoBehaviour
         rt.offsetMax = Vector2.zero;
     }
 
-    // Sprite blanco con esquinas redondeadas (9-slice) generado por código.
-    // Con radio igual a la mitad del tamaño queda un círculo.
-    static Sprite CrearSpriteRedondeado(int tam, int radio)
+    // Busca la información de un modo por su identificador ("gridshot" -> Gridshot)
+    static InfoModo Info(string id)
     {
-        Texture2D tex = new Texture2D(tam, tam, TextureFormat.RGBA32, false);
-        tex.wrapMode = TextureWrapMode.Clamp;
-        Color32[] px = new Color32[tam * tam];
-        float mitad = tam / 2f;
-        for (int y = 0; y < tam; y++)
-            for (int x = 0; x < tam; x++)
-            {
-                float dx = Mathf.Max(Mathf.Abs(x + 0.5f - mitad) - (mitad - radio), 0f);
-                float dy = Mathf.Max(Mathf.Abs(y + 0.5f - mitad) - (mitad - radio), 0f);
-                float d = Mathf.Sqrt(dx * dx + dy * dy) - radio;
-                byte a = (byte)(Mathf.Clamp01(0.5f - d) * 255f);
-                px[y * tam + x] = new Color32(255, 255, 255, a);
-            }
-        tex.SetPixels32(px);
-        tex.Apply();
-        float borde = Mathf.Min(radio, tam / 2f - 1f);
-        return Sprite.Create(tex, new Rect(0, 0, tam, tam), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(borde, borde, borde, borde));
+        foreach (InfoModo m in Juego.Modos) if (m.id == id) return m;
+        return null;
+    }
+
+    static string NombreModo(string id)
+    {
+        InfoModo m = Info(id);
+        return m != null ? m.nombre : id;
     }
 }

@@ -34,8 +34,17 @@ public class Resultado
     public void Fila(string nombre, string valor) => filas.Add(new KeyValuePair<string, string>(nombre, valor));
 }
 
-// Base de todos los minijuegos. Lleva el puntaje, la precisión y la racha,
-// y crea o destruye los objetivos. Cada modo cambia solo lo que necesita.
+// ¿QUÉ ES ESTO?
+// La "plantilla" de todos los minijuegos. Aquí está todo lo que los 12 modos tienen en común:
+// llevar el puntaje, contar disparos y aciertos, la racha, las vidas, y crear o destruir objetivos.
+//
+// ¿CÓMO SE USA? (HERENCIA)
+// Cada modo es una clase que "hereda" de ModoBase, por ejemplo: class ModoGridshot : ModoBase.
+// Heredar significa que el modo recibe gratis todo lo que está aquí, y solo escribe lo que cambia.
+// Las funciones marcadas "virtual" son las que un modo puede reemplazar con "override".
+// Por ejemplo, Gridshot reemplaza AlImpactar() para que al romper un objetivo aparezca otro.
+//
+// "abstract" significa que no se puede crear un ModoBase directamente: siempre se crea un modo concreto.
 public abstract class ModoBase
 {
     public InfoModo info;
@@ -102,7 +111,7 @@ public abstract class ModoBase
         if (cabeza) cabezas++;
         if (o != null) reacciones.Add(o.edad);
         puntaje += puntos;
-        Sonidos.Acierto(cabeza);
+        Sonidos.Acierto(cabeza, racha);
         juego.interfaz.Hitmarker(cabeza);
         juego.interfaz.Popup((puntos >= 0 ? "+" : "") + puntos, cabeza ? new Color(1f, 0.85f, 0.2f) : Color.white);
     }
@@ -155,7 +164,7 @@ public abstract class ModoBase
     protected static Vector3 FrenteAleatorio(float ancho, float abajo, float arriba, float z) =>
         Frente(UnityEngine.Random.Range(-ancho, ancho), UnityEngine.Random.Range(abajo, arriba), z);
 
-    protected float ReaccionMedia()
+    public float ReaccionMedia()
     {
         if (reacciones.Count == 0) return -1f;
         float suma = 0f;

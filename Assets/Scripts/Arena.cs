@@ -1,14 +1,21 @@
 using UnityEngine;
 
-// Construye el escenario: suelo, muros, luces y los obstáculos de los modos con movimiento.
-// También fabrica los objetivos (esferas y muñecos).
+// ¿QUÉ ES ESTO?
+// El "constructor" del escenario. Arma con cubos el suelo, las cuatro paredes y una plataforma
+// donde se para el jugador, pone la luz y la niebla, y agrega cajas y muros bajos para el modo Duelo.
+//
+// También es la "fábrica" de objetivos: cuando un modo necesita una esfera o un muñeco,
+// se lo pide a Arena con CrearEsfera() o CrearMuneco().
+//
+// Nota: en Unity un "GameObject" es cualquier cosa que existe en la escena (un cubo, una luz, la cámara).
+// GameObject.CreatePrimitive(PrimitiveType.Cube) crea un cubo listo para usar, con forma y colisión.
 public class Arena
 {
     public static readonly Vector3 PosEstacion = Vector3.zero; // Donde se para el jugador en los modos estáticos
     public const float AlturaOjos = 1.6f;
     public const float MinX = -24f, MaxX = 24f, MinZ = -14f, MaxZ = 34f;
 
-    public static readonly Color ColorFondo = new Color(0.045f, 0.06f, 0.09f);
+    public static readonly Color ColorFondo = new Color(0.04f, 0.05f, 0.07f);
 
     readonly Material materialBase;
     readonly Texture2D texturaRejilla;
@@ -27,9 +34,9 @@ public class Arena
         Vector3 centro = new Vector3((MinX + MaxX) / 2f, 0f, (MinZ + MaxZ) / 2f);
         const float alturaMuro = 12f;
 
-        Color colorSuelo = new Color(0.16f, 0.18f, 0.22f);
-        Color colorMuro = new Color(0.20f, 0.23f, 0.28f);
-        Color colorFrente = new Color(0.24f, 0.27f, 0.33f);
+        Color colorSuelo = new Color(0.125f, 0.14f, 0.17f);
+        Color colorMuro = new Color(0.16f, 0.18f, 0.22f);
+        Color colorFrente = new Color(0.20f, 0.225f, 0.27f);
 
         Bloque("Suelo", centro + Vector3.down * 0.5f, new Vector3(anchoX, 1f, largoZ), colorSuelo, raiz, 2f);
         Bloque("Muro frontal", new Vector3(centro.x, alturaMuro / 2f, MaxZ + 0.5f), new Vector3(anchoX, alturaMuro, 1f), colorFrente, raiz, 2f);
@@ -57,7 +64,7 @@ public class Arena
         luz.transform.rotation = Quaternion.Euler(55f, -35f, 0f);
 
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-        RenderSettings.ambientLight = new Color(0.42f, 0.45f, 0.52f);
+        RenderSettings.ambientLight = new Color(0.40f, 0.43f, 0.50f);
         RenderSettings.skybox = null;
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
@@ -89,7 +96,8 @@ public class Arena
 
     public void ActivarObstaculos(bool activos) => obstaculos.gameObject.SetActive(activos);
 
-    // Bloque con la textura de rejilla repetida según su tamaño
+    // Crea un bloque (cubo estirado) y le pone la textura de cuadrícula, repetida según su tamaño
+    // para que los cuadritos se vean del mismo porte en un muro largo y en una caja chica
     void Bloque(string nombre, Vector3 centro, Vector3 tamano, Color color, Transform padre, float tamanoCelda)
     {
         GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -105,7 +113,8 @@ public class Arena
         go.GetComponent<Renderer>().sharedMaterial = m;
     }
 
-    // Textura blanca con líneas más oscuras: el color del material la tiñe
+    // Dibuja por código una imagen de 128x128 píxeles: blanca con un borde gris.
+    // Repetida muchas veces forma la cuadrícula. El color de cada material la "tiñe".
     static Texture2D CrearTexturaRejilla()
     {
         const int tam = 128, grosor = 3;
@@ -147,7 +156,8 @@ public class Arena
     }
 
     // Muñeco: cuerpo (cápsula) y cabeza (esfera llamada "Cabeza", que vale más puntos).
-    // Con controlador = true usa un CharacterController para moverse chocando con los obstáculos.
+    // Con conControlador = true se le agrega un CharacterController: un componente de Unity que
+    // permite mover algo chocando con las paredes y obstáculos (lo usan los bots del Duelo).
     public Objetivo CrearMuneco(Vector3 pies, Color color, bool conControlador)
     {
         GameObject raizMuneco = new GameObject("Muneco");

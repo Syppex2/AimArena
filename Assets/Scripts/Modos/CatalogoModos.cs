@@ -1,8 +1,12 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Lista de todos los minijuegos que aparecen en el menú.
-// Para agregar un modo nuevo basta con crear su clase y sumarlo aquí.
+// ¿QUÉ ES ESTO?
+// La lista de los 12 minijuegos, con su nombre, categoría, color y descripción.
+// El menú lee esta lista para mostrar los ejercicios.
+//
+// "() => new ModoGridshot()" es una función cortita (lambda) que crea el modo cuando se necesita.
+// Para agregar un modo nuevo: se crea su clase (heredando de ModoBase) y se agrega una línea aquí.
 public static class CatalogoModos
 {
     public static readonly Color Clic = new Color(0.20f, 0.85f, 0.95f);

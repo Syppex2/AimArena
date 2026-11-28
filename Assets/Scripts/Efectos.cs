@@ -1,8 +1,14 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Pequeños fragmentos que salen disparados al destruir un objetivo.
-// Se reutilizan (pool) para no crear y destruir objetos todo el tiempo.
+// ¿QUÉ ES ESTO?
+// Los pedacitos (cubos chicos) que salen volando cuando rompes un objetivo.
+//
+// ¿QUÉ ES UN "POOL"?
+// Crear y borrar objetos en Unity cuesta tiempo. Si en cada acierto creáramos 12 cubos nuevos
+// y después los borráramos, el juego podría ir a tirones. Por eso, cuando un pedacito termina
+// su animación, NO se borra: se esconde y se guarda en una pila ("libres") para reutilizarlo
+// en la próxima explosión. Esa técnica se llama "object pooling".
 public class Efectos : MonoBehaviour
 {
     class Fragmento

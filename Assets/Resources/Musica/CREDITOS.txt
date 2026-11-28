@@ -1,0 +1,11 @@
+Música del juego
+
+"80s Hidden Lab" (versión normal y versión Combat)
+Autor: Centurion_of_war
+Fuente: https://opengameart.org/content/80s-hidden-lab
+Licencia: CC0 (dominio público). Se puede usar sin pedir permiso; igual damos el crédito porque corresponde.
+
+menu.ogg    = hidden_labs.ogg        (se escucha en los menús)
+partida.ogg = hidden_labscombat.ogg  (se escucha durante las partidas)
+
+Tipografía: Barlow, de Jeremy Tribby, licencia SIL Open Font License (ver Fuentes/OFL-Barlow.txt).
