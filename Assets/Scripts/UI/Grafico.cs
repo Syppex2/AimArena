@@ -64,7 +64,7 @@ public class Grafico : MaskableGraphic
         if (barras)
         {
             float slot = w / n;
-            float ancho = Mathf.Min(slot * 0.6f, 36f);
+            float ancho = Mathf.Min(slot * 0.55f, 22f);
             for (int i = 0; i < n; i++)
             {
                 float x = r.xMin + NormX(i) * w;
@@ -303,6 +303,7 @@ public class PanelGrafico : MonoBehaviour
         foreach (float v in g.serie2) { lo = Mathf.Min(lo, v); hi = Mathf.Max(hi, v); }
         if (!float.IsNaN(d.referencia)) { lo = Mathf.Min(lo, d.referencia); hi = Mathf.Max(hi, d.referencia); }
         if (d.desdeCero || d.barras) lo = Mathf.Min(0f, lo);
+        if (d.barras) hi *= 1.2f;   // Un poco de aire arriba de la barra más alta
         if (!float.IsNaN(d.minFijo)) lo = d.minFijo;
         if (!float.IsNaN(d.maxFijo)) hi = Mathf.Max(hi, d.maxFijo);
 
@@ -333,11 +334,13 @@ public class PanelGrafico : MonoBehaviour
                 rt.anchoredPosition = new Vector2(-10f, 0f);
             }
 
+            // Etiquetas del eje X: una cada "salto" posiciones, contando desde la última (así "Hoy" siempre aparece)
             int n = d.valores.Count;
-            int cuantas = Mathf.Min(n, d.barras ? 8 : 6);
-            for (int k = 0; k < cuantas && d.etiquetasX.Count == n; k++)
+            int maximo = d.barras ? 7 : 6;
+            int salto = Mathf.Max(1, Mathf.CeilToInt(n / (float)maximo));
+            int k = 0;
+            for (int i = n - 1; i >= 0 && k < etiquetasX.Count && d.etiquetasX.Count == n; i -= salto, k++)
             {
-                int i = cuantas == 1 ? 0 : Mathf.RoundToInt(k * (n - 1) / (float)(cuantas - 1));
                 Text t = etiquetasX[k];
                 t.gameObject.SetActive(true);
                 t.text = d.etiquetasX[i];
