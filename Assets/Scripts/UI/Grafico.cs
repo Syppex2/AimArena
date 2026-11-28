@@ -308,9 +308,11 @@ public class PanelGrafico : MonoBehaviour
         if (!float.IsNaN(d.maxFijo)) hi = Mathf.Max(hi, d.maxFijo);
 
         EscalaBonita(lo, hi, compacto ? 2 : 4, out float min, out float max, out float paso);
-        if (paso < d.pasoMinimo)
+        // Si contamos cosas enteras, el paso entre marcas también tiene que ser entero.
+        // Ejemplo: un paso de 2,5 se mostraría como "2" y "8" (redondeado) y confunde, así que usamos 2.
+        if (d.pasoMinimo > 0f && (paso < d.pasoMinimo || Mathf.Abs(paso % d.pasoMinimo) > 0.001f))
         {
-            paso = d.pasoMinimo;
+            paso = Mathf.Max(d.pasoMinimo, Mathf.Floor(paso / d.pasoMinimo) * d.pasoMinimo);
             min = Mathf.Floor(lo / paso) * paso;
             max = Mathf.Max(min + paso, Mathf.Ceil(hi / paso) * paso);
         }

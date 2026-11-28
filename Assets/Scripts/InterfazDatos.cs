@@ -262,7 +262,7 @@ public partial class Interfaz
         }
 
         // ---- Gráfico principal ----
-        DatosGrafico d = new DatosGrafico { minimo = 2, pasoMinimo = statsMet == 3 ? 1f : 0f };
+        DatosGrafico d = new DatosGrafico { minimo = 2, pasoMinimo = (statsMet == 0 || statsMet == 3) ? 1f : 0f };  // puntaje y aciertos son enteros
         d.valores = valores;
         d.formatoY = v => FormatoMetrica(v, statsMet);
         d.leyenda.Add(new KeyValuePair<string, Color>("Partida", Estilo.Texto));
@@ -282,7 +282,7 @@ public partial class Interfaz
             d.leyenda.Add(new KeyValuePair<string, Color>("Mejor hasta ese momento", Estilo.Acento));
             d.leyenda.Add(new KeyValuePair<string, Color>("Promedio", Estilo.TextoTer));
         }
-        foreach (Sesion s in lista) d.etiquetasX.Add(Estilo.FechaCorta(s.Fecha));
+        foreach (Sesion s in lista) d.etiquetasX.Add(Estilo.EtiquetaPartida(s.Fecha, lista[0].Fecha, lista[lista.Count - 1].Fecha));
         if (statsMet == 1) { d.maxFijo = 100f; }
         d.tituloTooltip = i => "Partida " + (i + 1) + "  ·  " + Estilo.FechaHora(lista[i].Fecha) + (lista[i].record ? "  ·  récord" : "");
         d.valorTooltip = i => FormatoMetrica(valores[i], statsMet) + (statsMet == 0 && lista[i].disparos > 0 ? "   " + Estilo.Pct(lista[i].precision) : "");

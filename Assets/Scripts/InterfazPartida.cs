@@ -482,7 +482,7 @@ public partial class Interfaz
             for (int i = desde; i < anteriores; i++) suma += lista[i].puntaje;
             float promedio = suma / (anteriores - desde);
             float cambio = promedio > 0f ? (r.puntaje - promedio) / promedio : 0f;
-            resPromedio.text = (cambio >= 0f ? "+" : "−") + Estilo.Num(Mathf.Abs(cambio) * 100f, "0.0") + " % respecto a tu promedio de las últimas " + (anteriores - desde) + " (" + Estilo.Num(Mathf.RoundToInt(promedio)) + ")";
+            resPromedio.text = (cambio >= 0f ? "+" : "−") + Estilo.Num(Mathf.Abs(cambio) * 100f, "0.0") + (anteriores - desde == 1 ? " % respecto a tu partida anterior (" : " % respecto a tu promedio de las últimas " + (anteriores - desde) + " (") + Estilo.Num(Mathf.RoundToInt(promedio)) + ")";
             resPromedio.color = cambio >= 0f ? Estilo.TextoSec : Estilo.Negativo;
         }
         else resPromedio.text = "Primera partida en este modo y dificultad.";
@@ -507,7 +507,7 @@ public partial class Interfaz
         }
 
         // Gráfico: últimas 15 partidas (la actual es el último punto, destacado)
-        DatosGrafico g = new DatosGrafico { minimo = 2 };
+        DatosGrafico g = new DatosGrafico { minimo = 2, pasoMinimo = 1f };  // el puntaje es entero: sin marcas como "2,5"
         int inicio = Mathf.Max(0, lista.Count - 15);
         List<Sesion> tramo = lista.GetRange(inicio, lista.Count - inicio);
         float mejorHasta = float.MinValue, sumaG = 0f;
@@ -519,7 +519,7 @@ public partial class Interfaz
             g.valores.Add(s.puntaje);
             mejorHasta = Mathf.Max(mejorHasta, s.puntaje);
             g.serie2.Add(mejorHasta);
-            g.etiquetasX.Add(Estilo.FechaCorta(s.Fecha));
+            g.etiquetasX.Add(Estilo.EtiquetaPartida(s.Fecha, tramo[0].Fecha, tramo[tramo.Count - 1].Fecha));
             sumaG += s.puntaje;
         }
         if (tramo.Count > 0) g.referencia = sumaG / tramo.Count;

@@ -92,7 +92,16 @@ public static class Estilo
     }
 
     public static string FechaCorta(DateTime f) => f.Day + " " + Meses[f.Month - 1];
-    public static string FechaHora(DateTime f) => FechaCorta(f) + "  " + f.Hour.ToString("00") + ":" + f.Minute.ToString("00");
+    public static string FechaHora(DateTime f) => FechaCorta(f) + "  " + Hora(f);
+    public static string Hora(DateTime f) => f.Hour.ToString("00") + ":" + f.Minute.ToString("00");
+
+    // Etiqueta para el eje X de un gráfico de partidas.
+    // Si todas las partidas son del mismo día, poner la fecha en cada punto no sirve
+    // (dice "28 nov" en todos lados), así que en ese caso mostramos la hora.
+    public static string EtiquetaPartida(DateTime f, DateTime primera, DateTime ultima)
+    {
+        return primera.Date == ultima.Date ? Hora(f) : FechaCorta(f);
+    }
     public static string FechaLarga(DateTime f) => f.Day + " " + Meses[f.Month - 1] + " " + f.Year;
     public static string DiaSemana(DateTime f) => Dias[(int)f.DayOfWeek];
 
