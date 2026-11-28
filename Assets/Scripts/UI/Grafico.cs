@@ -196,7 +196,7 @@ public class PanelGrafico : MonoBehaviour
 
     void Construir()
     {
-        GameObject a = new GameObject("Area", typeof(RectTransform));
+        GameObject a = new GameObject("Area", typeof(RectTransform), typeof(CanvasRenderer));
         a.transform.SetParent(transform, false);
         area = (RectTransform)a.transform;
         area.anchorMin = Vector2.zero;
@@ -446,7 +446,7 @@ public class PanelGrafico : MonoBehaviour
 
     static RectTransform Nuevo(string nombre, Transform padre)
     {
-        GameObject go = new GameObject(nombre, typeof(RectTransform));
+        GameObject go = new GameObject(nombre, typeof(RectTransform), typeof(CanvasRenderer));
         go.transform.SetParent(padre, false);
         return (RectTransform)go.transform;
     }

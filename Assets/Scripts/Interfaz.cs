@@ -332,10 +332,12 @@ public partial class Interfaz : MonoBehaviour
     // PIEZAS REUTILIZABLES
     // =====================================================================
 
-    // Crea un objeto de interfaz vacío dentro de "padre"
+    // Crea un objeto de interfaz vacío dentro de "padre".
+    // Le ponemos CanvasRenderer desde el principio: es el componente que Unity necesita para dibujar
+    // cualquier cosa de la interfaz. Así nuestros dibujos propios (iconos, gráficos) nunca lo echan de menos.
     static RectTransform N(string nombre, Transform padre)
     {
-        GameObject go = new GameObject(nombre, typeof(RectTransform));
+        GameObject go = new GameObject(nombre, typeof(RectTransform), typeof(CanvasRenderer));
         go.transform.SetParent(padre, false);
         return (RectTransform)go.transform;
     }
